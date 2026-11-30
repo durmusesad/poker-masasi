@@ -1,4 +1,4 @@
-import { Game, bestHand, MAX_SEATS } from './engine.js';
+import { Game, bestHand, MAX_SEATS } from './engine.js?v=3';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
