@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
+<meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<main id="lobby" class="screen">
+  <div class="lobby-card">
+    <h1><span class="suit">♠</span> Poker Masası</h1>
+    <p class="sub">Arkadaşlarınla Texas Hold'em. Kayıt yok, gerçek para yok.</p>
+    <label>Adın
+      <input id="nameIn" maxlength="16" autocomplete="nickname" placeholder="ör. Esad">
+    </label>
+    <button id="createBtn" class="btn primary">Yeni masa aç</button>
+    <div class="or"><span>ya da</span></div>
+    <label>Masa kodu
+      <input id="codeIn" maxlength="6" placeholder="ör. K7QX" autocapitalize="characters">
+    </label>
+    <button id="joinBtn" class="btn">Masaya katıl</button>
+    <button id="restoreBtn" class="btn ghost" hidden></button>
+    <p id="lobbyMsg" class="msg" role="status"></p>
+  </div>
+  <p class="foot">Masayı açan kişinin tarayıcısı krupiyedir; o sekme kapanırsa masa durur.</p>
+</main>
+
+<main id="game" class="screen" hidden>
+  <header class="topbar">
+    <div class="code">Masa <b id="codeLbl"></b></div>
+    <button id="copyBtn" class="btn small">Davet linkini kopyala</button>
+    <div class="spacer"></div>
+    <button id="settingsBtn" class="btn small" hidden>Masa ayarları</button>
+    <button id="sitBtn" class="btn small"></button>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+  <section class="table-wrap">
+    <div id="table" class="table">
+      <div class="felt"></div>
+      <div class="center">
+        <div id="board" class="board"></div>
+        <div id="pot" class="pot"></div>
+        <div id="result" class="result"></div>
+      </div>
+      <div id="seats"></div>
+    </div>
+  </section>
+  <section id="actions" class="actions"></section>
+  <section id="log" class="log"></section>
+</main>
+
+<dialog id="settingsDlg">
+  <form method="dialog" class="settings">
+    <h2>Masa ayarları</h2>
+    <label>Başlangıç fişi <input name="startChips" type="number" min="100"></label>
+    <label>Küçük kör <input name="sb" type="number" min="1"></label>
+    <label>Büyük kör <input name="bb" type="number" min="2"></label>
+    <label>Hamle süresi (sn) <input name="turnSec" type="number" min="10" max="300"></label>
+    <p class="hint">Kör değişiklikleri bir sonraki elde geçerli olur.</p>
+    <h3>Oyuncular</h3>
+    <ul id="playerList"></ul>
+    <div class="row">
+      <button value="cancel" class="btn">Kapat</button>
+      <button value="save" class="btn primary">Kaydet</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
