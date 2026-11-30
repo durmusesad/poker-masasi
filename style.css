@@ -66,7 +66,7 @@ input:focus { border-color: var(--accent); }
 .spacer { flex: 1; }
 .banner { background: #5a3d10; color: #ffe2a8; padding: 8px 12px; border-radius: 8px; margin-bottom: 8px; text-align: center; }
 
-.table-wrap { padding: 6% 8% 8%; }
+.table-wrap { padding: 6% 8% 8%; width: 100%; max-width: max(420px, calc((100vh - 270px) * 2.4)); margin: 0 auto; }
 .table { position: relative; width: 100%; aspect-ratio: 2 / 1; }
 .felt {
   position: absolute; inset: 0; border-radius: 50%;
@@ -185,7 +185,7 @@ dialog::backdrop { background: #000a; }
 
 /* Telefon (dikey) */
 @media (max-width: 640px) {
-  .table-wrap { padding: 16% 4% 18%; }
+  .table-wrap { padding: 16% 4% 18%; max-width: none; }
   .table { aspect-ratio: 1 / 1.15; }
   .center { width: 84%; top: 46%; }
   :root { --cw: 11vw; }

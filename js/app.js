@@ -237,10 +237,11 @@ function render() {
 
   // Koltuklar
   const html = [];
-  for (const p of v.seats) {
-    if (!p) continue;
-    const idx = (p.seat - mySeat + MAX_SEATS) % MAX_SEATS;
-    const ang = Math.PI / 2 + idx * 2 * Math.PI / MAX_SEATS;
+  // Oyuncuları kendimden başlayarak saat yönünde, masaya eşit aralıkla diz
+  const occ = v.seats.filter(Boolean).sort((a, b) => ((a.seat - mySeat + MAX_SEATS) % MAX_SEATS) - ((b.seat - mySeat + MAX_SEATS) % MAX_SEATS));
+  const slots = Math.max(occ.length, v.me ? 2 : 1);
+  for (const [i, p] of occ.entries()) {
+    const ang = Math.PI / 2 + (v.me ? i : i + 0.5) * 2 * Math.PI / slots;
     const x = 50 + 45 * Math.cos(ang), y = 50 + 43 * Math.sin(ang);
     const bx = 50 + 29 * Math.cos(ang), by = 50 + 25 * Math.sin(ang);
     const turn = v.toAct === p.seat && v.phase !== 'handover' && v.phase !== 'waiting';
