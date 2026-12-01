@@ -1,4 +1,4 @@
-import { Game, bestHand, MAX_SEATS } from './engine.js?v=4';
+import { Game, bestHand, MAX_SEATS } from './engine.js?v=6';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
@@ -202,12 +202,52 @@ function connectHost(name) {
 const send = m => command(mode === 'host' ? hostId : token, m);
 
 // ---------- Çizim ----------
-function cardHTML(c, extra = '') {
-  if (!c) return `<div class="card back ${extra}"></div>`;
+function cardHTML(c, extra = '', attrs = '') {
+  if (!c) return `<div class="card back ${extra}" ${attrs}></div>`;
   const r = c[0] === 'T' ? '10' : c[0];
   const red = c[1] === 'h' || c[1] === 'd';
-  return `<div class="card ${red ? 'red' : ''} ${extra}"><span class="r">${r}</span><span class="s">${SUIT[c[1]]}</span></div>`;
+  return `<div class="card ${red ? 'red' : ''} ${extra}" ${attrs}><span class="r">${r}<br>${SUIT[c[1]]}</span><span class="s">${SUIT[c[1]]}</span></div>`;
 }
+
+// Çip kuleleri: miktarı renkli çiplere böl
+const DENOMS = [[5000, '#e0751f'], [1000, '#d9b43a'], [500, '#7a3db8'], [100, '#2a2a2e'], [25, '#1d8a4c'], [5, '#c22f35'], [1, '#e8e6df']];
+function chipsHTML(n, maxStacks = 4, per = 7) {
+  const stacks = [];
+  for (const [d, c] of DENOMS) {
+    let k = Math.floor(n / d); n -= k * d;
+    while (k > 0 && stacks.length < maxStacks) { const t = Math.min(k, per); stacks.push(Array(t).fill(c)); k -= t; }
+  }
+  return `<div class="chips">${stacks.map(s => `<div class="stack">${s.map(c => `<i style="--c:${c}"></i>`).join('')}</div>`).join('')}</div>`;
+}
+
+// Animasyonlar: her öğe anahtarıyla bir kez oynar; yeniden çizimde kaldığı yerden sürer
+const anim = new Map();
+let animHand = -1, primed = false;
+function applyAnims() {
+  const now = performance.now();
+  const mid = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  for (const el of document.querySelectorAll('[data-k]')) {
+    const k = el.dataset.k;
+    let t = anim.get(k);
+    if (t === undefined) { t = primed ? now + (+el.dataset.d || 0) : -1e9; anim.set(k, t); }
+    const dur = +el.dataset.dur || 420, e = now - t;
+    if (e >= dur) continue;
+    const name = el.dataset.anim || 'fly';
+    if (name === 'fly' || name === 'slide') {
+      const f = el.dataset.from;
+      const src = f === 'deck' ? $('#deck') : f === 'pot' ? $('#potChips') : document.querySelector(`.seat[data-seat="${f}"] .plate`);
+      if (!src) continue;
+      const [sx, sy] = mid(src), [tx, ty] = mid(el);
+      el.style.setProperty('--dx', sx - tx + 'px'); el.style.setProperty('--dy', sy - ty + 'px');
+    }
+    el.style.animation = `${name} ${dur}ms cubic-bezier(.2,.75,.3,1) ${-e}ms both`;
+  }
+  primed = true;
+}
+
+// Koltuklar masanın kenarında: yarış pisti biçimine yakın süperelips
+const se = (c, p = 0.62) => Math.sign(c) * Math.abs(c) ** p;
+const avatarColor = s => `hsl(${[...s].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 360} 45% 38%)`;
 
 function winCards() {
   const set = new Set();
@@ -223,11 +263,18 @@ function render() {
   const winnerSeats = new Set(v.phase === 'handover' && v.result ? v.result.winners.map(w => w.seat) : []);
 
   // Masa ortası
+  if (v.handNo !== animHand) { anim.clear(); animHand = v.handNo; }
+  const H = v.handNo;
   const boardSlots = [];
-  for (let i = 0; i < 5; i++) boardSlots.push(v.board[i] ? cardHTML(v.board[i], wins.has(v.board[i]) ? 'win' : (wins.size ? 'dim' : '')) : '<div class="card slot"></div>');
+  for (let i = 0; i < 5; i++) boardSlots.push(v.board[i]
+    ? cardHTML(v.board[i], wins.has(v.board[i]) ? 'win' : (wins.size ? 'dim' : ''), `data-k="bd${H}-${i}" data-from="deck" data-d="${i < 3 ? i * 160 : 0}" data-dur="480"`)
+    : '<div class="card slot"></div>');
   $('#board').innerHTML = boardSlots.join('');
+  $('#deck').hidden = v.phase === 'waiting';
   const betsOnTable = v.seats.reduce((a, p) => a + (p ? p.bet : 0), 0);
-  $('#pot').innerHTML = v.pot + betsOnTable > 0 ? `Pot <b>${fmt(v.pot + betsOnTable)}</b>` : '';
+  const showPot = v.pot > 0 && v.phase !== 'handover';
+  $('#potChips').innerHTML = showPot ? chipsHTML(v.pot, 6) : '';
+  $('#pot').innerHTML = v.pot + betsOnTable > 0 && v.phase !== 'handover' ? `Pot <b>${fmt(v.pot + betsOnTable)}</b>` : '';
   let res = '';
   if (v.phase === 'handover' && v.result) {
     res = v.result.winners.map(w => `<div><b>${esc(w.name)}</b> ${fmt(w.amount)} kazandı${w.hand ? ` · ${esc(w.hand)}` : ''}</div>`).join('');
@@ -241,33 +288,46 @@ function render() {
   // Oyuncuları kendimden başlayarak saat yönünde, masaya eşit aralıkla diz
   const occ = v.seats.filter(Boolean).sort((a, b) => ((a.seat - mySeat + MAX_SEATS) % MAX_SEATS) - ((b.seat - mySeat + MAX_SEATS) % MAX_SEATS));
   const slots = Math.max(occ.length, v.me ? 2 : 1);
+  const dealt = occ.filter(p => p.cardCount || (p.hole && p.hole.length));
+  const wonBy = new Map(v.phase === 'handover' && v.result ? v.result.winners.map(w => [w.seat, w.amount]) : []);
   for (const [i, p] of occ.entries()) {
     const ang = Math.PI / 2 + (v.me ? i : i + 0.5) * 2 * Math.PI / slots;
-    const x = 50 + 45 * Math.cos(ang), y = 50 + 43 * Math.sin(ang);
-    const bx = 50 + 29 * Math.cos(ang), by = 50 + 25 * Math.sin(ang);
+    const c = Math.cos(ang), s = Math.sin(ang);
+    const x = 50 + 45 * se(c), y = 50 + 44 * se(s);
+    const bx = 50 + 34 * se(c), by = 50 + 21 * se(s);
+    const dx = 50 + 35 * se(Math.cos(ang - 0.28)), dy = 50 + 31 * se(Math.sin(ang - 0.28));
     const turn = v.toAct === p.seat && v.phase !== 'handover' && v.phase !== 'waiting';
     const cls = ['seat', p.isMe && 'me', turn && 'turn', p.folded && 'folded', !p.connected && 'off', winnerSeats.has(p.seat) && 'winner', (!p.inHand && v.phase !== 'waiting') && 'out'].filter(Boolean).join(' ');
     let cards = '';
-    if (p.hole && p.hole.length) cards = p.hole.map(c => cardHTML(c, wins.size ? (wins.has(c) ? 'win' : 'dim') : '')).join('');
-    else if (p.cardCount) cards = cardHTML(null) + cardHTML(null);
+    const di = dealt.indexOf(p);
+    const dealAttr = r => `data-k="h${H}-${p.seat}-${r}" data-from="deck" data-d="${(r * dealt.length + di) * 120 + 80}"`;
+    if (p.hole && p.hole.length) cards = p.hole.map((c, r) => cardHTML(c, wins.size ? (wins.has(c) ? 'win' : 'dim') : '',
+      p.isMe || v.phase !== 'handover' ? dealAttr(r) : `data-k="fl${H}-${p.seat}-${r}" data-anim="flip" data-d="${r * 90}" data-dur="500"`)).join('');
+    else if (p.cardCount) cards = cardHTML(null, '', dealAttr(0)) + cardHTML(null, '', dealAttr(1));
     let status = p.lastAction ? esc(p.lastAction) : '';
     if (!p.connected) status = 'Bağlantı yok';
     else if (p.sitOut) status = 'Mola';
     else if (p.chips === 0 && !p.inHand) status = 'Fiş yok';
+    const won = wonBy.get(p.seat);
     html.push(`
-      <div class="${cls}" style="left:${x}%;top:${y}%">
+      <div class="${cls}" data-seat="${p.seat}" style="left:${x}%;top:${y}%">
         <div class="hole">${cards}</div>
         <div class="plate">
-          <div class="nm">${p.isHost ? '<span title="Masa sahibi">★</span> ' : ''}${p.isBot ? '<span title="Bot">🤖</span> ' : ''}${esc(p.name)}</div>
-          <div class="ch">${fmt(p.chips)}</div>
+          <div class="av" style="background:${avatarColor(p.name)}">${p.isBot ? '🤖' : esc([...p.name][0].toUpperCase())}</div>
+          <div class="info2">
+            <div class="nm">${p.isHost ? '<span title="Masa sahibi">★</span> ' : ''}${esc(p.name)}</div>
+            <div class="ch">${fmt(p.chips)}</div>
+          </div>
           ${status ? `<div class="st">${status}</div>` : ''}
           ${turn ? '<div class="timer"><i></i></div>' : ''}
         </div>
-        ${v.button === p.seat && v.phase !== 'waiting' ? '<div class="dealer">D</div>' : ''}
       </div>
-      ${p.bet > 0 ? `<div class="bet" style="left:${bx}%;top:${by}%">${fmt(p.bet)}</div>` : ''}`);
+      ${v.button === p.seat && v.phase !== 'waiting' ? `<div class="dealer" style="left:${dx}%;top:${dy}%" data-k="dl${H}" data-anim="pop" data-dur="400">D</div>` : ''}
+      ${p.bet > 0 ? `<div class="bet" style="left:${bx}%;top:${by}%" data-k="b${H}${v.phase}${p.seat}-${p.bet}" data-from="${p.seat}" data-anim="slide" data-dur="380">${chipsHTML(p.bet, 3, 6)}<span>${fmt(p.bet)}</span></div>` : ''}
+      ${won ? `<div class="bet won" style="left:${bx}%;top:${by}%" data-k="w${H}-${p.seat}" data-from="pot" data-anim="slide" data-d="350" data-dur="700">${chipsHTML(won, 4, 7)}<span>+${fmt(won)}</span></div>` : ''}`);
   }
   $('#seats').innerHTML = html.join('');
+  applyAnims();
 
   // Üst bar
   $('#settingsBtn').hidden = !(v.me && v.me.isHost);

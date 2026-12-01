@@ -6,7 +6,7 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=6">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -41,9 +41,11 @@
   <div id="banner" class="banner" hidden></div>
   <section class="table-wrap">
     <div id="table" class="table">
-      <div class="felt"></div>
+      <div class="rail"></div>
+      <div class="felt"><div class="betline"></div><div class="logo"><span>♠ ♥</span>POKER MASASI<span>♣ ♦</span></div></div>
       <div class="center">
-        <div id="board" class="board"></div>
+        <div class="boardrow"><div id="deck" class="deck"></div><div id="board" class="board"></div></div>
+        <div id="potChips" class="potchips"></div>
         <div id="pot" class="pot"></div>
         <div id="result" class="result"></div>
       </div>
@@ -72,6 +74,6 @@
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=4"></script>
+<script type="module" src="js/app.js?v=6"></script>
 </body>
 </html>

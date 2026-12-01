@@ -406,7 +406,7 @@ export class Game {
 }
 
 // ---------- Bot ----------
-const BOT_NAMES = ['Robo Ali', 'Robo Ayşe', 'Robo Can', 'Robo Zeynep', 'Robo Mert', 'Robo Elif', 'Robo Kaan', 'Robo Deniz'];
+const BOT_NAMES = ['Ali', 'Ayşe', 'Can', 'Zeynep', 'Mert', 'Elif', 'Kaan', 'Deniz'];
 
 // Monte Carlo: elin, rastgele rakip elleri ve kalan masa kartlarına karşı kazanma payı
 function equity(hole, board, opponents, iters = 250) {
