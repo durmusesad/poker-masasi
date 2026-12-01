@@ -108,6 +108,14 @@ export class Game {
     return p;
   }
 
+  addBot() {
+    const used = new Set(this.players.map(p => p.name));
+    const name = BOT_NAMES.find(n => !used.has(n)) || `Bot ${this.s.handNo}${this.players.length}`;
+    const p = this.addPlayer('bot-' + crypto.randomUUID(), name);
+    if (p) p.bot = true;
+    return p;
+  }
+
   setConnected(id, v) {
     const p = this.find(id);
     if (!p) return;
@@ -142,6 +150,7 @@ export class Game {
 
   startHand() {
     const s = this.s;
+    for (const p of this.players) if (p.bot && p.chips === 0) { p.chips = s.settings.startChips; this.log(`${p.name} yeniden ${p.chips} fiş aldı.`); }
     const elig = this.eligible();
     if (elig.length < 2) { s.phase = 'waiting'; return false; }
     s.handNo++; s.board = []; s.result = null; s.deck = newDeck();
@@ -185,6 +194,7 @@ export class Game {
         s.toAct = nxt;
         const p = s.seats[nxt];
         s.turnDeadline = Date.now() + (p.connected ? s.settings.turnSec * 1000 : 3000);
+        if (p.bot) s.botAt = Date.now() + 800 + randInt(1200);
         return;
       }
     }
@@ -338,6 +348,12 @@ export class Game {
   // true dönerse durum değişti → yayınla
   tick(now) {
     const s = this.s;
+    if (this.inBetting() && s.seats[s.toAct]?.bot && now >= (s.botAt || 0)) {
+      const p = s.seats[s.toAct];
+      const d = botDecide(this, p);
+      if (this.act(p.id, d.a, d.to)) this.act(p.id, s.currentBet > p.bet ? 'call' : 'check');
+      return true;
+    }
     if (this.inBetting() && now > s.turnDeadline) {
       const p = s.seats[s.toAct];
       this.act(p.id, s.currentBet > p.bet ? 'fold' : 'check');
@@ -366,7 +382,7 @@ export class Game {
       seats: s.seats.map(p => p && {
         seat: p.seat, name: p.name, chips: p.chips, bet: p.bet, folded: p.folded, allIn: p.allIn,
         inHand: p.inHand, connected: p.connected, sitOut: p.sitOut, lastAction: p.lastAction,
-        isMe: p.id === id, isHost: p.id === s.hostId,
+        isMe: p.id === id, isHost: p.id === s.hostId, isBot: !!p.bot,
         hole: p.id === id || (reveal && p.shown) ? p.hole : null,
         cardCount: p.inHand && !p.folded ? p.hole.length : 0,
       }),
@@ -387,4 +403,50 @@ export class Game {
     }
     return v;
   }
+}
+
+// ---------- Bot ----------
+const BOT_NAMES = ['Robo Ali', 'Robo Ayşe', 'Robo Can', 'Robo Zeynep', 'Robo Mert', 'Robo Elif', 'Robo Kaan', 'Robo Deniz'];
+
+// Monte Carlo: elin, rastgele rakip elleri ve kalan masa kartlarına karşı kazanma payı
+function equity(hole, board, opponents, iters = 250) {
+  const known = new Set([...hole, ...board]);
+  const rest = [];
+  for (const su of SUITS) for (const r of RANKS) if (!known.has(r + su)) rest.push(r + su);
+  let score = 0;
+  for (let it = 0; it < iters; it++) {
+    const need = 5 - board.length + 2 * opponents;
+    for (let i = 0; i < need; i++) { const j = i + randInt(rest.length - i); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+    let k = 0;
+    const b = board.concat(rest.slice(k, k + 5 - board.length)); k += 5 - board.length;
+    const mine = bestHand([...hole, ...b]).score;
+    let best = 0, ties = 0, lost = false;
+    for (let o = 0; o < opponents; o++) {
+      const sc = bestHand([rest[k++], rest[k++], ...b]).score;
+      if (sc > mine) { lost = true; break; }
+      if (sc === mine) ties++;
+    }
+    if (!lost) score += 1 / (ties + 1);
+  }
+  return score / iters;
+}
+
+function botDecide(g, p) {
+  const s = g.s;
+  const live = g.players.filter(q => q.inHand && !q.folded && q !== p);
+  const eq = equity(p.hole, s.board, Math.max(1, live.length));
+  const toCall = Math.min(s.currentBet - p.bet, p.chips);
+  const pot = g.players.reduce((a, q) => a + q.contrib, 0);
+  const maxTo = p.bet + p.chips;
+  const canRaise = !p.acted && maxTo > s.currentBet;
+  const minTo = Math.min(s.currentBet + s.minRaise, maxTo);
+  const raise = frac => ({ a: 'raise', to: Math.min(maxTo, Math.max(minTo, s.currentBet + Math.floor((pot + toCall) * frac))) });
+  const r = Math.random();
+  const fair = 1 / (live.length + 1); // ortalama bir elin payı
+  if (canRaise && eq > Math.max(0.75, fair * 2.2) && r < 0.85) return raise(r < 0.15 ? 9 : 0.75);
+  if (canRaise && eq > fair * 1.5 && r < 0.45) return raise(0.5);
+  if (toCall <= 0) return canRaise && r < 0.12 ? raise(0.5) : { a: 'check' }; // ara sıra blöf
+  const odds = toCall / (pot + toCall);
+  if (eq >= odds + 0.03 || (eq >= odds - 0.05 && r < 0.3)) return { a: 'call' };
+  return { a: 'fold' };
 }

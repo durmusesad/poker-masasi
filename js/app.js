@@ -1,4 +1,4 @@
-import { Game, bestHand, MAX_SEATS } from './engine.js?v=3';
+import { Game, bestHand, MAX_SEATS } from './engine.js?v=4';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
@@ -79,7 +79,7 @@ function startHost(c, name, restore, attempt = 0) {
     game = new Game(restore ? restore.state : null);
     hostId = restore ? restore.hostId : token;
     game.s.hostId = hostId;
-    for (const p of game.players) if (p.id !== hostId) p.connected = false;
+    for (const p of game.players) if (p.id !== hostId && !p.bot) p.connected = false;
     game.addPlayer(hostId, name);
   }
   peer = new Peer(PREFIX + c.toLowerCase());
@@ -140,6 +140,7 @@ function command(id, m) {
     case 'sit': game.setSitOut(id, m.out); break;
     case 'leave': game.removePlayer(id); break;
     case 'start': if (isHost) { game.s.started = true; if (!game.inBetting()) game.startHand() || (err = 'En az 2 oyuncu gerekli.'); } break;
+    case 'addbot': if (isHost && !game.addBot()) err = 'Masa dolu.'; break;
     case 'settings': if (isHost) game.updateSettings(m.v || {}); break;
     case 'kick': if (isHost) { const p = game.s.seats[m.seat]; if (p && p.id !== hostId) { game.removePlayer(p.id); for (const [c, i] of conns) if (i === p.id) { c.send({ t: 'kicked' }); conns.delete(c); setTimeout(() => c.close(), 300); } } } break;
     default: return;
@@ -257,7 +258,7 @@ function render() {
       <div class="${cls}" style="left:${x}%;top:${y}%">
         <div class="hole">${cards}</div>
         <div class="plate">
-          <div class="nm">${p.isHost ? '<span title="Masa sahibi">★</span> ' : ''}${esc(p.name)}</div>
+          <div class="nm">${p.isHost ? '<span title="Masa sahibi">★</span> ' : ''}${p.isBot ? '<span title="Bot">🤖</span> ' : ''}${esc(p.name)}</div>
           <div class="ch">${fmt(p.chips)}</div>
           ${status ? `<div class="st">${status}</div>` : ''}
           ${turn ? '<div class="timer"><i></i></div>' : ''}
@@ -270,6 +271,7 @@ function render() {
 
   // Üst bar
   $('#settingsBtn').hidden = !(v.me && v.me.isHost);
+  $('#botBtn').hidden = !(v.me && v.me.isHost) || v.seats.every(Boolean);
   $('#sitBtn').hidden = !v.me;
   if (v.me) $('#sitBtn').textContent = v.me.sitOut ? 'Oyuna dön' : 'Mola ver';
 
@@ -351,7 +353,7 @@ function renderActions() {
     if (v.me.isHost && !v.started) {
       info = v.canStart
         ? '<button class="btn primary big" id="startBtn">Oyunu başlat</button>'
-        : '<div class="info">Arkadaşlarına davet linkini gönder. En az 2 oyuncu gerekli.</div>';
+        : '<div class="info">Arkadaşlarına davet linkini gönder ya da bota karşı oyna. En az 2 oyuncu gerekli.</div><button class="btn primary big" id="botStartBtn">🤖 Bot ekle</button>';
     } else info = `<div class="info">${v.started ? 'Oyuncu bekleniyor…' : 'Masa sahibinin oyunu başlatması bekleniyor…'}</div>`;
   } else if (v.phase === 'handover') {
     info = '<div class="info" id="nextIn"></div>';
@@ -363,6 +365,7 @@ function renderActions() {
     ? '<button class="btn primary" id="rebuyBtn">Yeniden fiş al</button>' : '';
   box.innerHTML = handLbl + info + rebuy;
   $('#startBtn')?.addEventListener('click', () => send({ t: 'start' }));
+  $('#botStartBtn')?.addEventListener('click', () => send({ t: 'addbot' }));
   $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
 }
 
@@ -386,6 +389,7 @@ $('#copyBtn').onclick = async () => {
   try { await navigator.clipboard.writeText(link); toast('Davet linki kopyalandı'); }
   catch { prompt('Davet linki:', link); }
 };
+$('#botBtn').onclick = () => send({ t: 'addbot' });
 $('#sitBtn').onclick = () => send({ t: 'sit', out: !view.me.sitOut });
 
 const dlg = $('#settingsDlg');
