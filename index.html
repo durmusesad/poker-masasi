@@ -6,7 +6,7 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -54,7 +54,43 @@
   </section>
   <section id="actions" class="actions"></section>
   <section id="log" class="log"></section>
+  <aside id="chat" class="chat">
+    <button id="chatToggle" class="chat-toggle" type="button">💬 Sohbet <b id="chatBadge" hidden></b></button>
+    <div class="chat-body">
+      <div id="chatList" class="chat-list"></div>
+      <div class="quick">
+        <button type="button" data-say="👋 Selam!">👋</button>
+        <button type="button" data-say="👍">👍</button>
+        <button type="button" data-say="😂">😂</button>
+        <button type="button" data-say="😱">😱</button>
+        <button type="button" data-say="İyi oyun!">İyi oyun</button>
+        <button type="button" data-say="Blöf mü bu? 🤔">Blöf mü? 🤔</button>
+      </div>
+      <form id="chatForm"><input id="chatIn" maxlength="200" placeholder="Mesaj yaz…" autocomplete="off"><button class="btn small primary">Gönder</button></form>
+    </div>
+  </aside>
 </main>
+
+<dialog id="helpDlg">
+  <form method="dialog" class="settings help-list">
+    <h2>El sıralaması</h2>
+    <p class="hint">Elindeki 2 kart + masadaki 5 karttan en iyi 5'li sayılır. Yukarıdaki aşağıdakini yener.</p>
+    <ol>
+      <li><b>Royal Flush</b><span>A K Q J 10, hepsi aynı renk</span></li>
+      <li><b>Sıralı Renk</b><span>Aynı renkte sıralı 5 kart · 5♥ 6♥ 7♥ 8♥ 9♥</span></li>
+      <li><b>Kare</b><span>Aynı değerden 4 kart · 9 9 9 9</span></li>
+      <li><b>Ful</b><span>Üçlü + per · K K K 4 4</span></li>
+      <li><b>Renk (Floş)</b><span>Aynı renkten 5 kart · ♠♠♠♠♠</span></li>
+      <li><b>Kent</b><span>Sıralı 5 kart · 5 6 7 8 9</span></li>
+      <li><b>Üçlü</b><span>Aynı değerden 3 kart · 7 7 7</span></li>
+      <li><b>Döper (İki çift)</b><span>İki ayrı per · J J 4 4</span></li>
+      <li><b>Per (Çift)</b><span>Aynı değerden 2 kart · Q Q</span></li>
+      <li><b>Yüksek kart</b><span>Hiçbiri yoksa en büyük kart kazanır</span></li>
+    </ol>
+    <p class="hint"><b>Pas:</b> eli bırakırsın. <b>Kontrol:</b> bahis yoksa bedava geçersin. <b>Gör:</b> ortadaki bahsi eşitlersin. <b>Arttır:</b> bahsi büyütürsün, diğerleri eşitlemek zorunda.</p>
+    <div class="row"><button value="close" class="btn primary">Anladım</button></div>
+  </form>
+</dialog>
 
 <dialog id="settingsDlg">
   <form method="dialog" class="settings">
@@ -74,6 +110,6 @@
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=7"></script>
+<script type="module" src="js/app.js?v=8"></script>
 </body>
 </html>

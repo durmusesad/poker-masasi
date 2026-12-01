@@ -77,6 +77,28 @@ export class Game {
       board: [], deck: [], currentBet: 0, minRaise: 0, toAct: -1,
       handNo: 0, log: [], result: null, turnDeadline: 0, nextHandAt: 0,
     };
+    this.s.chat ||= [];
+    this.s.chatNo ||= 0;
+  }
+
+  addChat(id, text) {
+    const p = this.find(id);
+    text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!p || !text) return 'Mesaj boş.';
+    const now = Date.now();
+    if (now - (p.lastChat || 0) < 600) return 'Biraz yavaş :)';
+    p.lastChat = now;
+    this.s.chat.push({ i: ++this.s.chatNo, name: p.name, seat: p.seat, bot: !!p.bot, text, at: now });
+    if (this.s.chat.length > 40) this.s.chat.shift();
+    return null;
+  }
+
+  botTalk(p, big) {
+    if (!p.bot || Math.random() > (big ? 0.55 : 0.2)) return;
+    const lines = big ? ['Bu pot benim! 😎', 'Teşekkürler, teşekkürler 🙏', 'Blöf müydü sence? 😏', 'Bugün şanslı günümdeyim 🍀']
+                      : ['👍', 'İyi oyun', 'Hehe 😄', 'Kolay geldi', 'Sırada ne var?'];
+    p.lastChat = 0;
+    this.addChat(p.id, lines[randInt(lines.length)]);
   }
 
   get players() { return this.s.seats.filter(Boolean); }
@@ -150,7 +172,6 @@ export class Game {
 
   startHand() {
     const s = this.s;
-    for (const p of this.players) if (p.bot && p.chips === 0) { p.chips = s.settings.startChips; this.log(`${p.name} yeniden ${p.chips} fiş aldı.`); }
     const elig = this.eligible();
     if (elig.length < 2) { s.phase = 'waiting'; return false; }
     s.handNo++; s.board = []; s.result = null; s.deck = newDeck();
@@ -263,6 +284,7 @@ export class Game {
     w.chips += total;
     this.s.result = { winners: [{ seat: w.seat, name: w.name, amount: total, hand: null, cards: [] }], showdown: false };
     this.log(`${w.name} ${total} kazandı.`);
+    this.botTalk(w, total >= this.s.settings.bb * 15);
     this.finishHand(3000);
   }
 
@@ -304,7 +326,7 @@ export class Game {
       return { seat: +seat, name: p.name, amount, hand: ev[seat].name, cards: ev[seat].cards };
     });
     for (const p of live) p.lastAction = ev[p.seat].name;
-    for (const w of winners) this.log(`${w.name} ${w.amount} kazandı (${w.hand}).`);
+    for (const w of winners) { this.log(`${w.name} ${w.amount} kazandı (${w.hand}).`); this.botTalk(s.seats[w.seat], w.amount >= s.settings.bb * 15); }
     s.result = { winners, showdown: true, hands: Object.fromEntries(live.map(p => [p.seat, ev[p.seat].name])) };
     this.finishHand(7000);
   }
@@ -318,6 +340,7 @@ export class Game {
       p.bet = 0;
       if (p.leaving) { s.seats[p.seat] = null; this.log(`${p.name} masadan kalktı.`); }
       else if (p.chips === 0 && p.inHand) this.log(`${p.name} fişlerini bitirdi.`);
+      if (p.bot && p.chips === 0 && s.seats[p.seat]) { p.chips = s.settings.startChips; this.log(`${p.name} yeniden ${p.chips} fiş aldı.`); }
     }
     s.nextHandAt = Date.now() + delay;
   }
@@ -375,7 +398,7 @@ export class Game {
     const v = {
       phase: s.phase, board: s.board, button: s.button, toAct: s.toAct, handNo: s.handNo,
       currentBet: s.currentBet, settings: s.settings, log: s.log.slice(-12), result: s.result,
-      started: s.started, canStart: this.canStart(),
+      started: s.started, canStart: this.canStart(), chat: s.chat,
       pot: this.players.reduce((a, p) => a + p.contrib - p.bet, 0),
       turnLeft: this.inBetting() ? Math.max(0, s.turnDeadline - now) : 0,
       nextHandIn: s.phase === 'handover' ? Math.max(0, s.nextHandAt - now) : 0,
@@ -409,7 +432,7 @@ export class Game {
 const BOT_NAMES = ['Ali', 'Ayşe', 'Can', 'Zeynep', 'Mert', 'Elif', 'Kaan', 'Deniz'];
 
 // Monte Carlo: elin, rastgele rakip elleri ve kalan masa kartlarına karşı kazanma payı
-function equity(hole, board, opponents, iters = 250) {
+export function equity(hole, board, opponents, iters = 250) {
   const known = new Set([...hole, ...board]);
   const rest = [];
   for (const su of SUITS) for (const r of RANKS) if (!known.has(r + su)) rest.push(r + su);

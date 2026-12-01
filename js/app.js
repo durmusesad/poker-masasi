@@ -1,4 +1,4 @@
-import { Game, bestHand, MAX_SEATS } from './engine.js?v=7';
+import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=8';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
@@ -18,7 +18,6 @@ const conns = new Map(); // ev sahibi: conn -> oyuncu id
 let hostConn = null;     // misafir: ev sahibine bağlantı
 let joined = false;
 let view = null, viewAt = 0;
-let raiseTo = 0;
 let lastActionKey = '';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -140,6 +139,7 @@ function command(id, m) {
     case 'sit': game.setSitOut(id, m.out); break;
     case 'leave': game.removePlayer(id); break;
     case 'start': if (isHost) { game.s.started = true; if (!game.inBetting()) game.startHand() || (err = 'En az 2 oyuncu gerekli.'); } break;
+    case 'chat': err = game.addChat(id, m.text); break;
     case 'addbot': if (isHost && !game.addBot()) err = 'Masa dolu.'; break;
     case 'settings': if (isHost) game.updateSettings(m.v || {}); break;
     case 'kick': if (isHost) { const p = game.s.seats[m.seat]; if (p && p.id !== hostId) { game.removePlayer(p.id); for (const [c, i] of conns) if (i === p.id) { c.send({ t: 'kicked' }); conns.delete(c); setTimeout(() => c.close(), 300); } } } break;
@@ -264,10 +264,13 @@ function render() {
 
   // Masa ortası
   if (v.handNo !== animHand) { anim.clear(); animHand = v.handNo; }
+  const meSeat = v.me && v.seats[v.me.seat];
+  const hintCards = v.phase !== 'handover' ? hintHTML(v, meSeat, null).cards : new Set();
+  const hc = c => hintCards.has(c) ? 'hl' : '';
   const H = v.handNo;
   const boardSlots = [];
   for (let i = 0; i < 5; i++) boardSlots.push(v.board[i]
-    ? cardHTML(v.board[i], wins.has(v.board[i]) ? 'win' : (wins.size ? 'dim' : ''), `data-k="bd${H}-${i}" data-from="deck" data-d="${i < 3 ? i * 160 : 0}" data-dur="480"`)
+    ? cardHTML(v.board[i], wins.has(v.board[i]) ? 'win' : (wins.size ? 'dim' : hc(v.board[i])), `data-k="bd${H}-${i}" data-from="deck" data-d="${i < 3 ? i * 160 : 0}" data-dur="480"`)
     : '<div class="card slot"></div>');
   $('#board').innerHTML = boardSlots.join('');
   $('#deck').hidden = v.phase === 'waiting';
@@ -301,7 +304,7 @@ function render() {
     let cards = '';
     const di = dealt.indexOf(p);
     const dealAttr = r => `data-k="h${H}-${p.seat}-${r}" data-from="deck" data-d="${(r * dealt.length + di) * 120 + 80}"`;
-    if (p.hole && p.hole.length) cards = p.hole.map((c, r) => cardHTML(c, wins.size ? (wins.has(c) ? 'win' : 'dim') : '',
+    if (p.hole && p.hole.length) cards = p.hole.map((c, r) => cardHTML(c, wins.size ? (wins.has(c) ? 'win' : 'dim') : (p.isMe ? hc(c) : ''),
       p.isMe || v.phase !== 'handover' ? dealAttr(r) : `data-k="fl${H}-${p.seat}-${r}" data-anim="flip" data-d="${r * 90}" data-dur="500"`)).join('');
     else if (p.cardCount) cards = cardHTML(null, '', dealAttr(0)) + cardHTML(null, '', dealAttr(1));
     let status = p.lastAction ? esc(p.lastAction) : '';
@@ -309,8 +312,10 @@ function render() {
     else if (p.sitOut) status = 'Mola';
     else if (p.chips === 0 && !p.inHand) status = 'Fiş yok';
     const won = wonBy.get(p.seat);
+    const said = (v.chat || []).filter(m => m.seat === p.seat && m.name === p.name && Date.now() - m.at < 5000).pop();
     html.push(`
       <div class="${cls}" data-seat="${p.seat}" style="left:${x}%;top:${y}%">
+        ${said ? `<div class="bubble" style="animation-delay:${-(Date.now() - said.at)}ms">${esc(said.text)}</div>` : ''}
         <div class="hole">${cards}</div>
         <div class="plate">
           <div class="av" style="background:${avatarColor(p.name)}">${p.isBot ? '🤖' : esc([...p.name][0].toUpperCase())}</div>
@@ -336,75 +341,190 @@ function render() {
   if (v.me) $('#sitBtn').textContent = v.me.sitOut ? 'Oyuna dön' : 'Mola ver';
 
   renderActions();
+  renderChat();
   $('#log').innerHTML = v.log.slice().reverse().map(l => `<div>${esc(l)}</div>`).join('');
   tickTimer();
 }
 
-function myHandName() {
-  const me = view.me && view.seats[view.me.seat];
-  if (!me || !me.hole || !me.hole.length) return '';
-  const all = [...me.hole, ...view.board];
-  if (all.length >= 5) return bestHand(all).name;
-  return me.hole[0][0] === me.hole[1][0] ? 'Bir Çift' : 'Yüksek Kart';
+// ---------- El ipuçları (oyunu bilmeyenler için) ----------
+const RNAME = { A: 'As', K: 'Papaz', Q: 'Kız', J: 'Vale', T: '10' };
+const rn = r => RNAME[r] || r;
+const cardTxt = c => `${rn(c[0])}${SUIT[c[1]]}`;
+const SUIT_NAME = { s: 'maça', h: 'kupa', d: 'karo', c: 'sinek' };
+let eqCache = { key: '', val: 0 };
+
+function myEquity(hole, board, opp) {
+  const key = hole.join() + '|' + board.join() + '|' + opp;
+  if (eqCache.key !== key) eqCache = { key, val: equity(hole, board, opp, 400) };
+  return eqCache.val;
 }
+
+// Elin ne olduğu, hangi kartların oluşturduğu ve olası çekişler
+function analyzeHand(hole, board) {
+  const all = [...hole, ...board];
+  const out = { title: '', detail: '', draw: '', cards: new Set() };
+  if (board.length === 0) {
+    const [a, b] = hole;
+    const hi = RANKS.indexOf(a[0]) >= RANKS.indexOf(b[0]) ? a : b, lo = hi === a ? b : a;
+    if (a[0] === b[0]) { out.title = `Cep peri: iki ${rn(a[0])}`; out.detail = RANKS.indexOf(a[0]) >= RANKS.indexOf('T') ? 'Büyük cep peri: çok güçlü bir başlangıç!' : 'Elinde çift var; masaya üçüncüsü gelirse üçlü olur.'; hole.forEach(c => out.cards.add(c)); }
+    else {
+      out.title = `${rn(hi[0])} – ${rn(lo[0])}`;
+      const notes = [];
+      if (a[1] === b[1]) notes.push('aynı renk (floş şansı)');
+      if (Math.abs(RANKS.indexOf(a[0]) - RANKS.indexOf(b[0])) === 1) notes.push('ardışık (kent şansı)');
+      if (RANKS.indexOf(lo[0]) >= RANKS.indexOf('T')) notes.push('iki büyük kart');
+      out.detail = notes.length ? 'Artısı: ' + notes.join(', ') + '.' : 'Henüz bir şey yok; masaya açılacak kartlar belirleyecek.';
+    }
+    return out;
+  }
+  const bh = bestHand(all);
+  const cnt = {};
+  for (const c of bh.cards) cnt[c[0]] = (cnt[c[0]] || 0) + 1;
+  const ranksBy = n => Object.keys(cnt).filter(r => cnt[r] === n).sort((x, y) => RANKS.indexOf(y) - RANKS.indexOf(x));
+  let key = [];
+  switch (bh.cat) {
+    case 0: {
+      const top = hole.slice().sort((x, y) => RANKS.indexOf(y[0]) - RANKS.indexOf(x[0]))[0];
+      out.title = 'Elinde bir şey yok';
+      out.detail = `En yüksek kartın ${cardTxt(top)}. Masadaki bir kartla eşleşirsen per olur.`;
+      key = [top]; break;
+    }
+    case 1: out.title = `Per (çift): iki ${rn(ranksBy(2)[0])}`; key = bh.cards.filter(c => cnt[c[0]] === 2); break;
+    case 2: { const [x, y] = ranksBy(2); out.title = `Döper (iki çift): ${rn(x)} ve ${rn(y)} perleri`; key = bh.cards.filter(c => cnt[c[0]] === 2); break; }
+    case 3: out.title = `Üçlü: üç ${rn(ranksBy(3)[0])}`; key = bh.cards.filter(c => cnt[c[0]] === 3); break;
+    case 4: out.title = 'Kent (sıralı 5 kart)'; key = bh.cards; break;
+    case 5: out.title = `Renk / Floş (5 ${SUIT_NAME[bh.cards[0][1]]})`; key = bh.cards; break;
+    case 6: out.title = `Ful: ${rn(ranksBy(3)[0])} üçlü + ${rn(ranksBy(2)[0])} per`; key = bh.cards; break;
+    case 7: out.title = `Kare: dört ${rn(ranksBy(4)[0])}!`; key = bh.cards.filter(c => cnt[c[0]] === 4); break;
+    case 8: out.title = bh.name === 'Royal Flush' ? 'ROYAL FLUSH! 👑' : 'Sıralı Renk (Straight Flush)!'; key = bh.cards; break;
+  }
+  key.forEach(c => out.cards.add(c));
+  if (bh.cat > 0) {
+    const mine = key.filter(c => hole.includes(c)), table = key.filter(c => !hole.includes(c));
+    out.detail = !mine.length
+      ? 'Dikkat: bu el tamamen masada, herkesin elinde aynısı var.'
+      : `Elindeki ${mine.map(cardTxt).join(' ')}${table.length ? ' + masadaki ' + table.map(cardTxt).join(' ') : ''}.`;
+  }
+  // Çekişler: bir kart sonra gelebilecek eller
+  if (board.length < 5 && bh.cat < 5) {
+    const bySuit = {};
+    for (const c of all) (bySuit[c[1]] ||= []).push(c);
+    for (const [su, cs] of Object.entries(bySuit)) if (cs.length === 4 && cs.some(c => hole.includes(c))) {
+      out.draw = `Renge 1 kart kaldı: 4 ${SUIT_NAME[su]} var, bir ${SUIT_NAME[su]} daha gelirse floş!`;
+      cs.forEach(c => out.cards.add(c));
+    }
+    if (!out.draw && bh.cat < 4) {
+      const have = new Set(all.map(c => RANKS.indexOf(c[0]) + 2));
+      if (have.has(14)) have.add(1);
+      const holeR = new Set(hole.flatMap(c => { const v = RANKS.indexOf(c[0]) + 2; return v === 14 ? [14, 1] : [v]; }));
+      const outs = new Set();
+      for (let lo = 10; lo >= 1; lo--) {
+        const win = [0, 1, 2, 3, 4].map(i => lo + i);
+        const miss = win.filter(v => !have.has(v));
+        if (miss.length === 1 && win.some(v => holeR.has(v))) outs.add(miss[0] === 1 ? 'A' : RANKS[miss[0] - 2]);
+      }
+      if (outs.size) out.draw = `Kente 1 kart kaldı: ${[...outs].map(rn).join(' veya ')} gelirse kent!`;
+    }
+  }
+  return out;
+}
+
+function hintHTML(v, me, L) {
+  if (!me || !me.hole || !me.hole.length || !me.inHand || me.folded || !['preflop', 'flop', 'turn', 'river'].includes(v.phase)) return { html: '', cards: new Set() };
+  const a = analyzeHand(me.hole, v.board);
+  const opp = Math.max(1, v.seats.filter(p => p && p.inHand && !p.folded && !p.isMe).length);
+  const eq = myEquity(me.hole, v.board, opp);
+  const pct = Math.round(eq * 100);
+  const col = eq >= 0.6 ? '#3fbf7f' : eq >= 1 / (opp + 1) ? '#e7c15a' : '#d65a5a';
+  let tip = '';
+  if (L) {
+    const pot = v.pot + v.seats.reduce((s, p) => s + (p ? p.bet : 0), 0);
+    if (L.toCall > 0) {
+      const need = L.toCall / (pot + L.toCall);
+      tip = eq > need + 0.2 && L.canRaise ? '💡 Elin güçlü: <b>arttırmayı</b> düşünebilirsin.'
+        : eq >= need ? `💡 <b>Görmek</b> mantıklı (gereken şans %${Math.round(need * 100)}, seninki %${pct}).`
+        : `💡 Zayıf görünüyor: <b>pas</b> mantıklı (görmek için %${Math.round(need * 100)} şans gerekir).`;
+    } else tip = eq > Math.max(0.55, 1.6 / (opp + 1)) && L.canRaise ? '💡 Elin iyi: <b>bahis</b> yapıp potu büyüt.' : '💡 Bahis yok: <b>kontrol</b> et, bedavaya devam.';
+  }
+  const html = `
+    <div class="hint">
+      <div class="hint-top"><b>${a.title}</b><button class="help" id="helpBtn" title="El sıralaması">?</button></div>
+      ${a.detail ? `<div class="hint-d">${a.detail}</div>` : ''}
+      ${a.draw ? `<div class="hint-d draw">🎯 ${a.draw}</div>` : ''}
+      <div class="meter" title="Rastgele 400 el oynatılarak hesaplandı"><i style="width:${pct}%;background:${col}"></i><span>Kazanma şansın ≈ %${pct} · ${opp} rakip</span></div>
+      ${tip ? `<div class="hint-tip">${tip}</div>` : ''}
+    </div>`;
+  return { html, cards: a.cards };
+}
+
+// ---------- Hamle alanı: çiplerle arttırma ----------
+let extra = 0, extraHist = [];
+const chipColor = val => (DENOMS.find(([d]) => val >= d) || DENOMS[DENOMS.length - 1])[1];
 
 function renderActions() {
   const v = view;
   const box = $('#actions');
   const me = v.me && v.seats[v.me.seat];
   const L = v.me && v.me.legal;
-  const key = JSON.stringify([v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.inHand, v.me && v.me.sitOut, v.board.length]);
+  const key = JSON.stringify([v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length]);
   if (key === lastActionKey) return;
   lastActionKey = key;
-
-  const hand = myHandName();
-  const handLbl = hand ? `<div class="handname">Elin: <b>${hand}</b></div>` : '';
+  extra = 0; extraHist = [];
 
   if (!v.me) { box.innerHTML = '<div class="info">İzleyici olarak bakıyorsun.</div>'; return; }
+  const hint = hintHTML(v, me, L).html;
 
   if (L) {
     const pot = v.pot + v.seats.reduce((a, p) => a + (p ? p.bet : 0), 0);
-    raiseTo = Math.min(L.maxTo, Math.max(L.minTo, raiseTo || L.minTo));
+    const room = L.maxTo - L.minTo;
+    const u = v.settings.bb;
+    const rack = [u, 5 * u, 25 * u, 100 * u].filter(x => x <= room);
     const presets = [];
-    if (L.canRaise) {
-      const potTo = v.currentBet + (pot + L.toCall); // pot büyüklüğünde arttırma
-      const half = v.currentBet + Math.floor((pot + L.toCall) / 2);
-      presets.push(['Min', L.minTo]);
-      if (half > L.minTo && half < L.maxTo) presets.push(['½ Pot', half]);
-      if (potTo > L.minTo && potTo < L.maxTo) presets.push(['Pot', potTo]);
-      presets.push(['All-in', L.maxTo]);
-    }
+    const half = v.currentBet + Math.floor((pot + L.toCall) / 2), full = v.currentBet + pot + L.toCall;
+    if (half > L.minTo && half < L.maxTo) presets.push(['½ Pot', half]);
+    if (full > L.minTo && full < L.maxTo) presets.push(['Pot', full]);
     box.innerHTML = `
-      ${handLbl}
+      ${hint ? `<div class="act-l">${hint}</div>` : ''}
+      <div class="act-r">
       <div class="row main">
-        <button class="btn fold" data-a="fold">Pas</button>
-        ${L.canCheck ? '<button class="btn check" data-a="check">Kontrol</button>'
-                     : `<button class="btn call" data-a="call">${L.toCall >= me.chips ? 'All-in' : 'Gör'} ${fmt(L.toCall)}</button>`}
+        <button class="btn fold" data-a="fold">Pas<small>elini bırak</small></button>
+        ${L.canCheck ? '<button class="btn check" data-a="check">Kontrol<small>bedava devam</small></button>'
+                     : `<button class="btn call" data-a="call">${L.toCall >= me.chips ? 'All-in' : 'Gör'} ${fmt(L.toCall)}<small>bahsi eşitle</small></button>`}
         ${L.canRaise ? `<button class="btn raise" data-a="raise" id="raiseBtn"></button>` : ''}
       </div>
-      ${L.canRaise && L.maxTo > L.minTo ? `
-      <div class="row raise-row">
-        ${presets.map(([n, a]) => `<button class="btn small preset" data-to="${a}">${n}</button>`).join('')}
-        <input id="raiseRange" type="range" min="${L.minTo}" max="${L.maxTo}" step="1" value="${raiseTo}">
-        <input id="raiseNum" type="number" min="${L.minTo}" max="${L.maxTo}" value="${raiseTo}">
-      </div>` : ''}`;
+      ${L.canRaise ? `
+      <div class="raisebox">
+        <div class="pile" id="pile"></div>
+        <div class="rack">
+          ${rack.map(x => `<button class="pchip" data-chip="${x}" style="--c:${chipColor(x)}" title="+${fmt(x)}"><span>${x >= 1000 ? fmt(x / 1000) + 'B' : x}</span></button>`).join('')}
+          <button class="pchip allin" data-to="${L.maxTo}" title="Tüm fişlerin"><span>ALL<br>IN</span></button>
+        </div>
+        <div class="rack-x">
+          ${presets.map(([n, a]) => `<button class="btn small" data-to="${a}">${n}</button>`).join('')}
+          <button class="btn small ghost" id="undoChip">↶ Geri al</button>
+          <button class="btn small ghost" id="clearChip">Sıfırla</button>
+        </div>
+      </div>` : ''}
+      </div>`;
+    const raiseTo = () => Math.min(L.maxTo, L.minTo + extra);
     const upd = () => {
       const b = $('#raiseBtn'); if (!b) return;
-      const allIn = raiseTo >= L.maxTo;
-      b.textContent = allIn ? `All-in ${fmt(L.maxTo)}` : `${L.isBet ? 'Bahis' : 'Arttır'} ${fmt(raiseTo)}`;
-      if ($('#raiseRange')) $('#raiseRange').value = raiseTo;
-      if ($('#raiseNum') && document.activeElement !== $('#raiseNum')) $('#raiseNum').value = raiseTo;
+      const to = raiseTo();
+      b.innerHTML = to >= L.maxTo ? `All-in ${fmt(L.maxTo)}<small>tüm fişlerin</small>` : `${L.isBet ? 'Bahis' : 'Arttır'} ${fmt(to)}<small>${extra ? 'çiplerle seçtin' : 'en az bu kadar'}</small>`;
+      $('#pile').innerHTML = `${chipsHTML(to - L.myBet, 6, 8)}<div class="pile-l">${L.isBet ? 'Bahsin' : 'Arttırman'}: <b>${fmt(to)}</b></div>`;
+      $('#undoChip').disabled = !extraHist.length; $('#clearChip').disabled = !extra;
     };
     upd();
-    box.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
-      const a = b.dataset.a;
-      send({ t: 'act', a, amount: a === 'raise' ? raiseTo : undefined });
-      raiseTo = 0;
-    });
-    box.querySelectorAll('.preset').forEach(b => b.onclick = () => { raiseTo = +b.dataset.to; upd(); });
-    const clamp = x => Math.min(L.maxTo, Math.max(L.minTo, Math.floor(+x || 0)));
-    $('#raiseRange')?.addEventListener('input', e => { raiseTo = clamp(e.target.value); upd(); });
-    $('#raiseNum')?.addEventListener('input', e => { raiseTo = clamp(e.target.value); upd(); });
+    box.querySelectorAll('[data-a]').forEach(b => b.onclick = () => send({ t: 'act', a: b.dataset.a, amount: b.dataset.a === 'raise' ? raiseTo() : undefined }));
+    const add = (el, next) => {
+      if (next === extra) return;
+      extraHist.push(extra); extra = next; flyChip(el); upd();
+    };
+    box.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => add(b, Math.min(room, extra + +b.dataset.chip)));
+    box.querySelectorAll('[data-to]').forEach(b => b.onclick = () => add(b, Math.min(room, +b.dataset.to - L.minTo)));
+    $('#undoChip')?.addEventListener('click', () => { if (extraHist.length) { extra = extraHist.pop(); upd(); } });
+    $('#clearChip')?.addEventListener('click', () => { extraHist.push(extra); extra = 0; upd(); });
+    bindHelp();
     return;
   }
 
@@ -423,11 +543,65 @@ function renderActions() {
   }
   const rebuy = me.chips === 0 && !(me.inHand && !me.folded && v.phase !== 'handover' && v.phase !== 'waiting')
     ? '<button class="btn primary" id="rebuyBtn">Yeniden fiş al</button>' : '';
-  box.innerHTML = handLbl + info + rebuy;
+  box.innerHTML = (hint ? `<div class="act-l">${hint}</div>` : '') + `<div class="act-r">${info}${rebuy}</div>`;
   $('#startBtn')?.addEventListener('click', () => send({ t: 'start' }));
   $('#botStartBtn')?.addEventListener('click', () => send({ t: 'addbot' }));
   $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
+  bindHelp();
 }
+
+// Tıklanan çip, yığına doğru uçar
+function flyChip(src) {
+  const pile = $('#pile');
+  if (!pile || !src.animate) return;
+  const a = src.getBoundingClientRect(), b = pile.getBoundingClientRect();
+  const c = src.cloneNode(true);
+  c.classList.add('flying');
+  Object.assign(c.style, { left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px' });
+  document.body.append(c);
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2);
+  c.animate([
+    { transform: 'translate(0,0) scale(1) rotate(0)' },
+    { transform: `translate(${dx * .5}px, ${dy * .5 - 40}px) scale(.85) rotate(180deg)`, offset: .5 },
+    { transform: `translate(${dx}px, ${dy}px) scale(.45) rotate(360deg)`, opacity: .2 },
+  ], { duration: 420, easing: 'cubic-bezier(.3,.6,.4,1)' }).onfinish = () => c.remove();
+  pile.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 250, delay: 380 });
+}
+
+function bindHelp() { $('#helpBtn')?.addEventListener('click', () => $('#helpDlg').showModal()); }
+
+// ---------- Sohbet ----------
+let chatSeen = 0, chatShown = 0;
+const chatOpen = () => !$('#chat').classList.contains('closed');
+function renderChat() {
+  const list = view.chat || [];
+  const last = list.length ? list[list.length - 1].i : 0;
+  if (last !== chatShown) {
+    chatShown = last;
+    const box = $('#chatList');
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.innerHTML = list.length ? list.map(m => `<div class="cm${view.me && m.seat === view.me.seat && !m.bot ? ' mine' : ''}"><b style="color:${avatarColor(m.name).replace('38%', '68%')}">${m.bot ? '🤖 ' : ''}${esc(m.name)}</b> ${esc(m.text)}</div>`).join('')
+      : '<div class="cm muted">Henüz mesaj yok. Selam ver! 👋</div>';
+    if (atBottom || chatOpen()) box.scrollTop = box.scrollHeight;
+  }
+  if (chatOpen()) chatSeen = last;
+  const unread = list.filter(m => m.i > chatSeen).length;
+  $('#chatBadge').hidden = !unread; $('#chatBadge').textContent = unread;
+}
+$('#chatToggle').onclick = () => {
+  const c = $('#chat'); c.classList.toggle('closed');
+  localStorage.setItem('pk_chat', chatOpen() ? '1' : '0');
+  if (chatOpen()) { $('#chatList').scrollTop = 1e9; $('#chatIn').focus(); }
+  if (view) renderChat();
+};
+if ((localStorage.getItem('pk_chat') ?? (innerWidth >= 1700 ? '1' : '0')) === '0') $('#chat').classList.add('closed');
+$('#chatForm').onsubmit = e => {
+  e.preventDefault();
+  const t = $('#chatIn').value.trim();
+  if (!t) return;
+  send({ t: 'chat', text: t }); $('#chatIn').value = '';
+};
+document.querySelectorAll('[data-say]').forEach(b => b.onclick = () => send({ t: 'chat', text: b.dataset.say }));
 
 function tickTimer() {
   if (!view) return;
