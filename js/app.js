@@ -1,4 +1,4 @@
-import { Game, bestHand, MAX_SEATS } from './engine.js?v=6';
+import { Game, bestHand, MAX_SEATS } from './engine.js?v=7';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
@@ -294,7 +294,7 @@ function render() {
     const ang = Math.PI / 2 + (v.me ? i : i + 0.5) * 2 * Math.PI / slots;
     const c = Math.cos(ang), s = Math.sin(ang);
     const x = 50 + 45 * se(c), y = 50 + 44 * se(s);
-    const bx = 50 + 34 * se(c), by = 50 + 21 * se(s);
+    const bx = 50 + 34 * se(c), by = 50 + (s < 0 ? 29 : 21) * se(s);
     const dx = 50 + 35 * se(Math.cos(ang - 0.28)), dy = 50 + 31 * se(Math.sin(ang - 0.28));
     const turn = v.toAct === p.seat && v.phase !== 'handover' && v.phase !== 'waiting';
     const cls = ['seat', p.isMe && 'me', turn && 'turn', p.folded && 'folded', !p.connected && 'off', winnerSeats.has(p.seat) && 'winner', (!p.inHand && v.phase !== 'waiting') && 'out'].filter(Boolean).join(' ');
