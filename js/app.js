@@ -1,4 +1,4 @@
-import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=12';
+import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=13';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
@@ -7,8 +7,22 @@ const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
 const OFF_LIMIT = 120e3;           // 2 dk bağlanmayan oyuncu masadan kalkar
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
-let token = localStorage.getItem('pk_token');
+// Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
+let token = sessionStorage.getItem('pk_tab_token') || localStorage.getItem('pk_token');
 if (!token) { token = crypto.randomUUID(); localStorage.setItem('pk_token', token); }
+const bc = 'BroadcastChannel' in window ? new BroadcastChannel('pokermasasi') : null;
+let tokenInUse = false;
+if (bc) {
+  bc.onmessage = e => {
+    if (e.data?.q === 'kim' && mode && e.data.token === token) bc.postMessage({ a: 'bende', token });
+    if (e.data?.a === 'bende' && e.data.token === token && !mode) tokenInUse = true;
+  };
+  bc.postMessage({ q: 'kim', token });
+}
+function ensureOwnToken() {
+  if (!tokenInUse) return;
+  token = crypto.randomUUID(); sessionStorage.setItem('pk_tab_token', token); tokenInUse = false;
+}
 
 let mode = null;        // 'host' | 'guest'
 let peer = null;
@@ -43,7 +57,12 @@ function setBusy(b) { $('#enterBtn').disabled = b; }
 // ---------- Giriş ----------
 $('#nameIn').value = localStorage.getItem('pk_name') || '';
 if (location.search) history.replaceState(null, '', location.pathname);
-$('#enterBtn').onclick = () => { const n = getName(); if (n) { myName = n; setBusy(true); lobbyMsg('Masaya bağlanılıyor…'); enter(); } };
+$('#enterBtn').onclick = () => {
+  const n = getName(); if (!n) return;
+  myName = n; setBusy(true); lobbyMsg('Masaya bağlanılıyor…');
+  if (bc) bc.postMessage({ q: 'kim', token });
+  setTimeout(() => { ensureOwnToken(); enterTries = 0; enter(); }, bc ? 250 : 0);
+};
 $('#nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enterBtn').click(); });
 
 function showGame() { $('#lobby').hidden = true; $('#game').hidden = false; }
@@ -53,7 +72,8 @@ let enterTries = 0;
 function enter() {
   if (peer && !peer.destroyed) peer.destroy();
   mode = null; hostConn = null;
-  if (++enterTries > 8) { setBusy(false); lobbyMsg('Masaya bağlanılamadı. Sayfayı yenileyip tekrar dene.'); banner('Masaya bağlanılamadı. Sayfayı yenile.'); return; }
+  if (++enterTries > 5) { setBusy(false); lobbyMsg('Masaya bağlanılamadı. İnternetini kontrol edip tekrar dene.'); banner(joined ? 'Masaya bağlanılamadı. Sayfayı yenile.' : ''); return; }
+  if (enterTries > 1) lobbyMsg(`Masaya bağlanılıyor… (${enterTries}. deneme)`);
   startHost();
 }
 const retryEnter = ms => setTimeout(enter, ms + Math.random() * 1500);
@@ -193,12 +213,19 @@ function connectHost(p) {
   const conn = p.connect(PREFIX + TABLE, { reliable: true });
   hostConn = conn;
   const failT = setTimeout(() => { if (!conn.open && peer === p) { p.destroy(); retryEnter(1000); } }, 12000);
-  conn.on('open', () => { clearTimeout(failT); conn.send({ t: 'join', id: token, name: myName }); });
+  conn.on('open', () => {
+    clearTimeout(failT); conn.send({ t: 'join', id: token, name: myName });
+    setTimeout(() => { if (!joined && peer === p) { p.destroy(); retryEnter(500); } }, 8000);
+  });
   conn.on('data', m => {
     if (m.t === 'state') {
       if (!joined) { joined = true; setBusy(false); lobbyMsg(''); showGame(); }
       enterTries = 0; banner(''); view = m.v; viewAt = Date.now(); render();
-    } else if (m.t === 'err') toast(m.msg);
+    } else if (m.t === 'err') {
+      if (joined) toast(m.msg);
+      else if (m.msg.includes('zaten masada')) { token = crypto.randomUUID(); sessionStorage.setItem('pk_tab_token', token); conn.send({ t: 'join', id: token, name: myName }); }
+      else { p.destroy(); setBusy(false); lobbyMsg(m.msg); }
+    }
     else if (m.t === 'full') { p.destroy(); setBusy(false); lobbyMsg('Masa dolu (en fazla 5 kişi).'); if (joined) location.reload(); }
     else if (m.t === 'kicked') { p.destroy(); toast('Masadan çıkarıldın.', 5000); setTimeout(() => location.reload(), 1500); }
   });
@@ -242,7 +269,7 @@ function chipsHTML(n, maxStacks = 4, per = 7) {
 function myChipsHTML(n) {
   const cnt = breakdown(n, START_SET);
   return `<div class="chips mine">${DENOMS.filter(([d]) => cnt[d]).map(([d, c]) =>
-    `<div class="col"><div class="stack">${Array(Math.min(cnt[d], 12)).fill(c).map(chipI).join('')}</div><span class="den" style="--c:${c}">${d}</span><span class="cnt">×${cnt[d]}</span></div>`).join('')}</div>`;
+    `<div class="col" data-den="${d}" data-n="${cnt[d]}" style="--c:${c}"><div class="stack">${Array(Math.min(cnt[d], 12)).fill(c).map(chipI).join('')}</div><span class="den" style="--c:${c}">${d}</span><span class="cnt">×${cnt[d]}</span></div>`).join('')}</div>`;
 }
 
 // Animasyonlar: her öğe anahtarıyla bir kez oynar; yeniden çizimde kaldığı yerden sürer
@@ -491,6 +518,7 @@ function renderActions() {
   if (key === lastActionKey) return;
   lastActionKey = key;
   extra = 0; extraHist = [];
+  clearThrown();
 
   if (!v.me) { box.innerHTML = '<div class="info">İzleyici olarak bakıyorsun.</div>'; return; }
   const hint = hintHTML(v, me, L).html;
@@ -524,6 +552,7 @@ function renderActions() {
           ${rack.map(x => `<button class="pchip" data-chip="${x}" style="--c:${chipColor(x)}" title="+${fmt(x)}"><span>${x}</span></button>`).join('')}
           <button class="pchip allin" data-to="${L.maxTo}" title="Tüm fişlerin"><span>ALL<br>IN</span></button>
         </div>
+        <div class="rack-hint">Çipleri tutup masaya sürükle ya da fırlat · tıklarsan da eklenir</div>
         <div class="rack-x">
           ${presets.map(([n, a]) => `<button class="btn small" data-to="${a}">${n}</button>`).join('')}
           <button class="btn small ghost" id="undoChip">↶ Geri al</button>
@@ -538,17 +567,24 @@ function renderActions() {
       b.innerHTML = to >= L.maxTo ? `All-in ${fmt(L.maxTo)}<small>tüm fişlerin</small>` : `${L.isBet ? 'Bahis' : 'Arttır'} ${fmt(to)}<small>${extra ? 'çiplerle seçtin' : 'en az bu kadar'}</small>`;
       $('#pile').innerHTML = `${chipsHTML(to - L.myBet, 6, 8)}<div class="pile-l">${L.isBet ? 'Bahsin' : 'Arttırman'}: <b>${fmt(to)}</b></div>`;
       $('#undoChip').disabled = !extraHist.length; $('#clearChip').disabled = !extra;
+      refreshMine();
     };
     upd();
     box.querySelectorAll('[data-a]').forEach(b => b.onclick = () => send({ t: 'act', a: b.dataset.a, amount: b.dataset.a === 'raise' ? raiseTo() : undefined }));
-    const add = (el, next) => {
-      if (next === extra) return;
-      extraHist.push(extra); extra = next; flyChip(el); upd();
+    // Bahse ekle: chip = masaya atılmış fiziksel çip (geri alınca o da kalkar)
+    const add = (el, next, chip = null) => {
+      if (next === extra) return false;
+      extraHist.push({ v: extra, chip }); extra = next; if (el) flyChip(el); upd();
+      return true;
     };
-    box.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => add(b, Math.min(room, extra + +b.dataset.chip)));
+    throwCtx = {
+      room: () => room - extra,
+      land: ch => add(null, Math.min(room, extra + ch.val), ch),
+    };
+    box.querySelectorAll('[data-chip], .col[data-den]').forEach(b => bindChipDrag(b, () => +(b.dataset.chip || b.dataset.den), v => add(b, Math.min(room, extra + v))));
     box.querySelectorAll('[data-to]').forEach(b => b.onclick = () => add(b, Math.min(room, +b.dataset.to - L.minTo)));
-    $('#undoChip')?.addEventListener('click', () => { if (extraHist.length) { extra = extraHist.pop(); upd(); } });
-    $('#clearChip')?.addEventListener('click', () => { extraHist.push(extra); extra = 0; upd(); });
+    $('#undoChip')?.addEventListener('click', () => { const h = extraHist.pop(); if (h) { extra = h.v; if (h.chip) dropThrown(h.chip); upd(); } });
+    $('#clearChip')?.addEventListener('click', () => { extraHist = []; extra = 0; clearThrown(); upd(); });
     bindHelp();
     return;
   }
@@ -567,6 +603,183 @@ function renderActions() {
   box.innerHTML = `<div class="act-l">${mine}${hint}</div>` + (info || rebuy ? `<div class="act-r">${info}${rebuy}</div>` : '');
   $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
   bindHelp();
+}
+
+// ---------- Fiziksel çip: tut, sürükle, masaya fırlat ----------
+// Çip masanın keçesinde kayar (sürtünme), kenara ve diğer çiplere çarpıp seker, hızlı atılınca havada zıplar.
+// Keçede durursa bahse eklenir; keçeye hiç girmezse yerine geri döner.
+let throwCtx = null;
+const thrown = [];          // masadaki/uçan çipler
+let physRaf = 0;
+const CHIP_R = () => Math.max(17, Math.min(28, $('#table').clientWidth * 0.028));
+
+function tableBox() {
+  const t = $('#table').getBoundingClientRect(), f = $('#table .felt').getBoundingClientRect();
+  return { t, fx: f.left - t.left, fy: f.top - t.top, fw: f.width, fh: f.height };
+}
+function layer() {
+  let l = $('#throwLayer');
+  if (!l) { l = document.createElement('div'); l.id = 'throwLayer'; $('#table').append(l); }
+  return l;
+}
+// Stadyum (yarış pisti) biçimli keçe: en yakın orta çizgi noktası ve uzaklık
+function feltNearest(b, x, y) {
+  const horiz = b.fw >= b.fh, r = (horiz ? b.fh : b.fw) / 2;
+  let cx, cy;
+  if (horiz) { cy = b.fy + r; cx = Math.max(b.fx + r, Math.min(b.fx + b.fw - r, x)); }
+  else { cx = b.fx + r; cy = Math.max(b.fy + r, Math.min(b.fy + b.fh - r, y)); }
+  const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1e-6;
+  return { r, d, nx: dx / d, ny: dy / d };
+}
+function drawChip(c) {
+  const R = c.R, s = 1 + c.z / 70;
+  c.el.style.transform = `translate(${c.x - R}px, ${c.y - R - c.z * .6}px) rotate(${c.rot}deg) scale(${s})`;
+  c.el.style.setProperty('--sh', `${2 + c.z * .5}px`);
+  c.el.style.setProperty('--sb', `${4 + c.z * .6}px`);
+}
+function makeChip(val, x, y) {
+  const el = document.createElement('div');
+  el.className = 'tchip';
+  el.style.setProperty('--c', chipColor(val));
+  const R = CHIP_R();
+  el.style.width = el.style.height = R * 2 + 'px';
+  el.innerHTML = `<span>${val}</span>`;
+  layer().append(el);
+  const c = { el, val, x, y, vx: 0, vy: 0, z: 0, vz: 0, rot: Math.random() * 360, spin: 0, R, entered: false, counted: false, state: 'drag' };
+  thrown.push(c); drawChip(c);
+  return c;
+}
+
+function bindChipDrag(src, valOf, onClick) {
+  src.style.touchAction = 'none';
+  src.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !throwCtx) return;
+    const val = valOf();
+    if (src.classList.contains('empty')) return;
+    e.preventDefault();
+    const b = tableBox();
+    const sx = e.clientX, sy = e.clientY;
+    let c = null, moved = false;
+    const samples = [];
+    const pos = ev => [ev.clientX - b.t.left, ev.clientY - b.t.top];
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 7) {
+        moved = true;
+        if (val > throwCtx.room()) { toast('Bu kadar fişin yok / üst sınıra ulaştın'); cleanup(); return; }
+        c = makeChip(val, ...pos(ev)); c.el.classList.add('held'); c.src = src;
+        src.classList.add('grab');
+      }
+      if (!c) return;
+      [c.x, c.y] = pos(ev);
+      c.z = 14; drawChip(c);
+      samples.push({ x: c.x, y: c.y, t: performance.now() });
+      while (samples.length > 2 && samples[0].t < performance.now() - 90) samples.shift();
+    };
+    const up = () => {
+      cleanup();
+      if (!moved) { onClick(val); return; }
+      if (!c) return;
+      c.el.classList.remove('held');
+      const a = samples[0], z = samples[samples.length - 1];
+      const dt = Math.max(16, (z?.t || 0) - (a?.t || 0));
+      // px/ms → px/kare (60 fps), aşırı hızları sınırla
+      let vx = a ? (z.x - a.x) / dt * 16 : 0, vy = a ? (z.y - a.y) / dt * 16 : 0;
+      const sp = Math.hypot(vx, vy), max = 55;
+      if (sp > max) { vx *= max / sp; vy *= max / sp; }
+      Object.assign(c, { vx, vy, vz: Math.min(Math.hypot(vx, vy) * .35, 11), spin: (Math.random() - .5) * Math.hypot(vx, vy) * 1.5, state: 'fly' });
+      startPhys();
+    };
+    const cleanup = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); src.classList.remove('grab'); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+}
+
+function startPhys() { if (!physRaf) { physLast = performance.now(); physRaf = requestAnimationFrame(physStep); } }
+let physLast = 0;
+function physStep(now) {
+  physRaf = 0;
+  const k = Math.min(2.5, (now - physLast) / 16.67); physLast = now;
+  const b = tableBox();
+  let active = false;
+  const live = thrown.filter(c => c.state === 'fly' || c.state === 'rest');
+  for (const c of live) {
+    if (c.state !== 'fly') continue;
+    active = true;
+    // Havada: yerçekimi; yerde: keçe sürtünmesi
+    if (c.z > 0 || c.vz > 0) {
+      c.vz -= 0.9 * k; c.z += c.vz * k;
+      if (c.z <= 0) { c.z = 0; c.vz = c.vz < -2.2 ? -c.vz * 0.45 : 0; c.vx *= 0.9; c.vy *= 0.9; }
+    }
+    const fr = Math.pow(c.z > 0 ? 0.995 : 0.92, k);
+    c.vx *= fr; c.vy *= fr; c.spin *= fr;
+    c.x += c.vx * k; c.y += c.vy * k; c.rot += c.spin * k;
+    // Kenardan (deri rail) sekme
+    const n = feltNearest(b, c.x, c.y), lim = n.r - c.R * 0.9;
+    if (!c.entered && n.d < lim) c.entered = true;
+    if (c.entered && n.d > lim) {
+      c.x -= n.nx * (n.d - lim); c.y -= n.ny * (n.d - lim);
+      const vn = c.vx * n.nx + c.vy * n.ny;
+      if (vn > 0) { c.vx -= 1.65 * vn * n.nx; c.vy -= 1.65 * vn * n.ny; c.spin = -c.spin * .8 + vn * 3; bumpRail(); }
+    }
+    if (Math.hypot(c.vx, c.vy) < 0.12 && c.z === 0 && c.vz === 0) settle(c);
+  }
+  // Çip-çip çarpışması (eşit kütle, esnek çarpışma)
+  for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+    const p = live[i], q = live[j];
+    if (p.z > 8 || q.z > 8) continue;
+    const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy), min = p.R + q.R;
+    if (d >= min || d === 0) continue;
+    const nx = dx / d, ny = dy / d, o = (min - d) / 2;
+    p.x -= nx * o; p.y -= ny * o; q.x += nx * o; q.y += ny * o;
+    const rel = (q.vx - p.vx) * nx + (q.vy - p.vy) * ny;
+    if (rel < 0) {
+      const imp = -rel * 0.9;
+      p.vx -= imp * nx; p.vy -= imp * ny; q.vx += imp * nx; q.vy += imp * ny;
+      for (const c of [p, q]) if (c.state === 'rest') c.state = 'fly';
+      p.spin += imp * 4; q.spin -= imp * 4; active = true;
+    }
+  }
+  for (const c of live) drawChip(c);
+  if (active) physRaf = requestAnimationFrame(physStep);
+}
+function settle(c) {
+  c.vx = c.vy = c.spin = 0;
+  if (c.counted) { c.state = 'rest'; return; }
+  const inside = feltNearest(tableBox(), c.x, c.y).d < feltNearest(tableBox(), c.x, c.y).r;
+  if (inside && c.entered && throwCtx && c.val <= throwCtx.room()) {
+    c.state = 'rest'; c.counted = true; c.el.classList.add('landed');
+    throwCtx.land(c);
+  } else returnChip(c);
+}
+// Keçeye girmeyen ya da sığmayan çip geldiği yere döner
+function returnChip(c) {
+  c.state = 'back';
+  const t = $('#table').getBoundingClientRect(), r = c.src?.isConnected ? c.src.getBoundingClientRect() : null;
+  const tx = r ? r.left + r.width / 2 - t.left : c.x, ty = r ? r.top + r.height / 2 - t.top : c.y + 200;
+  c.el.animate([{ transform: c.el.style.transform }, { transform: `translate(${tx - c.R}px, ${ty - c.R}px) scale(.6)`, opacity: .2 }], { duration: 380, easing: 'cubic-bezier(.3,.6,.4,1)' }).onfinish = () => dropThrown(c, true);
+}
+function dropThrown(c, instant = false) {
+  const i = thrown.indexOf(c); if (i >= 0) thrown.splice(i, 1);
+  if (instant || !c.el.animate) return c.el.remove();
+  c.state = 'gone';
+  c.el.animate([{ opacity: 1 }, { opacity: 0, transform: c.el.style.transform + ' scale(.5)' }], { duration: 250 }).onfinish = () => c.el.remove();
+}
+function clearThrown() { for (const c of thrown.slice()) dropThrown(c); throwCtx = null; }
+function bumpRail() {
+  const r = $('#table .rail'); if (!r?.animate || bumpRail.t > performance.now() - 120) return;
+  bumpRail.t = performance.now();
+  r.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.004)' }, { transform: 'scale(1)' }], { duration: 160 });
+}
+// Masaya atılan çipler kendi kulelerinden eksilsin
+function refreshMine() {
+  const used = {};
+  for (const c of thrown) if (c.counted) used[c.val] = (used[c.val] || 0) + 1;
+  for (const col of document.querySelectorAll('.col[data-den]')) {
+    const d = +col.dataset.den, left = Math.max(0, +col.dataset.n - (used[d] || 0));
+    col.querySelector('.cnt').textContent = '×' + left;
+    col.querySelectorAll('.stack i').forEach((i, k) => i.style.visibility = k < left ? '' : 'hidden');
+    col.classList.toggle('empty', left === 0);
+  }
 }
 
 // Tıklanan çip, yığına doğru uçar

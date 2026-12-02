@@ -399,3 +399,32 @@ dialog::backdrop { background: #000a; }
 .chips.mine .den { font-size: 10px; font-weight: 800; color: #fff; background: var(--c); border-radius: 8px; padding: 0 5px; min-width: 22px; text-align: center; box-shadow: 0 0 0 1px #ffffff55; text-shadow: 0 1px 1px #000a; }
 .chips.mine .cnt { font-size: 11px; color: var(--muted); font-weight: 700; }
 .pchip[style*="ece6d6"] { color: #222; text-shadow: none; }
+
+/* ---------- Büyük çipler + sürükle-at ---------- */
+.mystack .chips { --chip: 44px; }
+.chips.mine .col { cursor: default; }
+.chips.mine .col:has(+ .col), .chips.mine .col { touch-action: none; }
+.actions:has(#raiseBtn) .chips.mine .col:not(.empty) { cursor: grab; }
+.actions:has(#raiseBtn) .chips.mine .col:not(.empty):hover .stack { transform: translateY(-3px); }
+.chips.mine .stack { transition: transform .12s; }
+.chips.mine .col.empty { opacity: .35; }
+.chips.mine .den { font-size: 12px; min-width: 28px; }
+.pchip { width: 62px; height: 62px; font-size: 16px; cursor: grab; touch-action: none; }
+.pchip.grab, .col.grab { cursor: grabbing; }
+#throwLayer { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
+.tchip {
+  position: absolute; left: 0; top: 0; border-radius: 50%; will-change: transform;
+  background: radial-gradient(circle, var(--c) 50%, #fff 51% 57%, var(--c) 58%);
+  border: 4px dashed #ffffffd9;
+  box-shadow: 0 0 0 2px var(--c), 0 var(--sh, 3px) var(--sb, 5px) #000a;
+  display: grid; place-items: center; color: #fff; font: 800 13px/1 system-ui, sans-serif; text-shadow: 0 1px 2px #000;
+}
+.tchip[style*="ece6d6"] { color: #222; text-shadow: none; }
+.tchip.held { box-shadow: 0 0 0 2px var(--c), 0 14px 18px #0009; cursor: grabbing; }
+.tchip.landed::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--gold); animation: landed .5s ease-out both; }
+@keyframes landed { from { opacity: 1; transform: scale(.8); } to { opacity: 0; transform: scale(1.4); } }
+.rack-hint { font-size: 12px; color: var(--muted); width: 100%; text-align: center; }
+@media (max-width: 640px) {
+  .mystack .chips { --chip: 32px; }
+  .pchip { width: 52px; height: 52px; font-size: 14px; }
+}
