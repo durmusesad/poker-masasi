@@ -6,7 +6,7 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -88,9 +88,9 @@
 <dialog id="settingsDlg">
   <form method="dialog" class="settings">
     <h2>Masa ayarları</h2>
-    <label>Başlangıç fişi <input name="startChips" type="number" min="100"></label>
-    <label>Küçük kör <input name="sb" type="number" min="1"></label>
-    <label>Büyük kör <input name="bb" type="number" min="2"></label>
+    <label>Başlangıç fişi <input name="startChips" type="number" min="100" step="5"></label>
+    <label>Küçük kör <input name="sb" type="number" min="5" step="5"></label>
+    <label>Büyük kör <input name="bb" type="number" min="5" step="5"></label>
     <label>Hamle süresi (sn) <input name="turnSec" type="number" min="10" max="300"></label>
     <p class="hint">Kör değişiklikleri bir sonraki elde geçerli olur.</p>
     <h3>Oyuncular</h3>
@@ -103,6 +103,6 @@
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=11"></script>
+<script type="module" src="js/app.js?v=12"></script>
 </body>
 </html>

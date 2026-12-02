@@ -392,3 +392,10 @@ dialog::backdrop { background: #000a; }
   .actions:has(.act-r) .act-r { flex: 1; }
 }
 @media (max-width: 640px) { .mystack .chips { --chip: 22px; } .mystack-l b { font-size: 20px; } }
+
+/* Kendi çiplerin: değer başına kule */
+.chips.mine { gap: 8px; align-items: flex-end; }
+.chips.mine .col { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.chips.mine .den { font-size: 10px; font-weight: 800; color: #fff; background: var(--c); border-radius: 8px; padding: 0 5px; min-width: 22px; text-align: center; box-shadow: 0 0 0 1px #ffffff55; text-shadow: 0 1px 1px #000a; }
+.chips.mine .cnt { font-size: 11px; color: var(--muted); font-weight: 700; }
+.pchip[style*="ece6d6"] { color: #222; text-shadow: none; }

@@ -1,4 +1,4 @@
-import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=11';
+import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=12';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
@@ -61,7 +61,7 @@ const retryEnter = ms => setTimeout(enter, ms + Math.random() * 1500);
 // ---------- Krupiye (masayı ilk açanın tarayıcısı) ----------
 function loadSaved() {
   try {
-    const sv = JSON.parse(localStorage.getItem('pk_table') || 'null');
+    const sv = JSON.parse(localStorage.getItem('pk_table2') || 'null');
     return sv && Date.now() - sv.savedAt < 12 * 3600e3 && sv.hostId === token ? sv : null;
   } catch { return null; }
 }
@@ -166,7 +166,7 @@ function broadcast() {
   for (const [c, id] of conns) if (c.open) c.send({ t: 'state', v: game.view(id) });
   view = game.view(hostId); viewAt = Date.now();
   render();
-  try { localStorage.setItem('pk_table', JSON.stringify({ hostId, state: game.s, savedAt: Date.now() })); } catch { }
+  try { localStorage.setItem('pk_table2', JSON.stringify({ hostId, state: game.s, savedAt: Date.now() })); } catch { }
 }
 
 // ---------- Misafir ----------
@@ -219,15 +219,30 @@ function cardHTML(c, extra = '', attrs = '') {
   return `<div class="card ${red ? 'red' : ''} ${extra}" ${attrs}><span class="r">${r}<br>${SUIT[c[1]]}</span><span class="s">${SUIT[c[1]]}</span></div>`;
 }
 
-// Çip kuleleri: miktarı renkli çiplere böl
-const DENOMS = [[5000, '#e0751f'], [1000, '#d9b43a'], [500, '#7a3db8'], [100, '#2a2a2e'], [25, '#1d8a4c'], [5, '#c22f35'], [1, '#e8e6df']];
+// Çipler: 5 renk, 5 değer. Giriş: 5'lik ve 10'luktan 10'ar, diğerlerinden 5'er = 1.025
+const DENOMS = [[100, '#1f1f24'], [50, '#2f5fb3'], [25, '#2e8b57'], [10, '#c0392b'], [5, '#ece6d6']];
+const START_SET = { 100: 5, 50: 5, 25: 5, 10: 10, 5: 10 };
+// Miktarı çiplere böl. caps verilirse her değerden en fazla giriş setindeki kadar (büyükten küçüğe), artanı büyük çiplerle
+function breakdown(n, caps = null) {
+  const cnt = Object.fromEntries(DENOMS.map(([d]) => [d, 0]));
+  if (caps) for (const [d] of DENOMS) { const k = Math.min(Math.floor(n / d), caps[d]); cnt[d] = k; n -= k * d; }
+  for (const [d] of DENOMS) { const k = Math.floor(n / d); cnt[d] += k; n -= k * d; }
+  return cnt;
+}
+const chipI = c => `<i style="--c:${c}"></i>`;
 function chipsHTML(n, maxStacks = 4, per = 7) {
-  const stacks = [];
+  const cnt = breakdown(n), stacks = [];
   for (const [d, c] of DENOMS) {
-    let k = Math.floor(n / d); n -= k * d;
+    let k = cnt[d];
     while (k > 0 && stacks.length < maxStacks) { const t = Math.min(k, per); stacks.push(Array(t).fill(c)); k -= t; }
   }
-  return `<div class="chips">${stacks.map(s => `<div class="stack">${s.map(c => `<i style="--c:${c}"></i>`).join('')}</div>`).join('')}</div>`;
+  return `<div class="chips">${stacks.map(s => `<div class="stack">${s.map(chipI).join('')}</div>`).join('')}</div>`;
+}
+// Oyuncunun kendi çipleri: her değer ayrı kule, altında adet
+function myChipsHTML(n) {
+  const cnt = breakdown(n, START_SET);
+  return `<div class="chips mine">${DENOMS.filter(([d]) => cnt[d]).map(([d, c]) =>
+    `<div class="col"><div class="stack">${Array(Math.min(cnt[d], 12)).fill(c).map(chipI).join('')}</div><span class="den" style="--c:${c}">${d}</span><span class="cnt">×${cnt[d]}</span></div>`).join('')}</div>`;
 }
 
 // Animasyonlar: her öğe anahtarıyla bir kez oynar; yeniden çizimde kaldığı yerden sürer
@@ -481,15 +496,14 @@ function renderActions() {
   const hint = hintHTML(v, me, L).html;
   const mine = `
     <div class="mystack">
-      ${me.chips > 0 ? chipsHTML(me.chips, 6, 10) : ''}
+      ${me.chips > 0 ? myChipsHTML(me.chips) : ''}
       <div class="mystack-l"><small>Fişlerin</small><b>${fmt(me.chips)}</b>${me.bet > 0 ? `<small>Masada: ${fmt(me.bet)}</small>` : ''}</div>
     </div>`;
 
   if (L) {
     const pot = v.pot + v.seats.reduce((a, p) => a + (p ? p.bet : 0), 0);
     const room = L.maxTo - L.minTo;
-    const u = v.settings.bb;
-    const rack = [u, 5 * u, 25 * u, 100 * u].filter(x => x <= room);
+    const rack = DENOMS.map(([d]) => d).reverse().filter(x => x <= room);
     const presets = [];
     const half = v.currentBet + Math.floor((pot + L.toCall) / 2), full = v.currentBet + pot + L.toCall;
     if (half > L.minTo && half < L.maxTo) presets.push(['½ Pot', half]);
@@ -507,7 +521,7 @@ function renderActions() {
       <div class="raisebox">
         <div class="pile" id="pile"></div>
         <div class="rack">
-          ${rack.map(x => `<button class="pchip" data-chip="${x}" style="--c:${chipColor(x)}" title="+${fmt(x)}"><span>${x >= 1000 ? fmt(x / 1000) + 'B' : x}</span></button>`).join('')}
+          ${rack.map(x => `<button class="pchip" data-chip="${x}" style="--c:${chipColor(x)}" title="+${fmt(x)}"><span>${x}</span></button>`).join('')}
           <button class="pchip allin" data-to="${L.maxTo}" title="Tüm fişlerin"><span>ALL<br>IN</span></button>
         </div>
         <div class="rack-x">
