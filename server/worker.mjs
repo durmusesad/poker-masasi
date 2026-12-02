@@ -26,7 +26,8 @@ export class PokerTable {
     this.timer = null;
     this.dirty = false;
     ctx.blockConcurrencyWhile(async () => {
-      const s = await ctx.storage.get('s');
+      let s = await ctx.storage.get('s');
+      if (s && s.settings.bb < 100) s = null;   // eski (5-100'lük çip) masa: yeni çiplerle sıfırdan
       this.game = new Game(s || null);
       if (this.game.s.phase === 'waiting') { this.game.s.started = false; for (const p of this.game.players) p.ready = false; }
       // Sunucu yeniden başladıysa herkes bağlantısız sayılır, geri gelince devam eder

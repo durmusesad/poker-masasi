@@ -376,11 +376,6 @@ dialog::backdrop { background: #000a; }
 .actions { background: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 !important; min-height: 0 !important; }
 .act-l, .act-r { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .act-l { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 14px; }
-.mystack { display: flex; align-items: flex-end; gap: 12px; }
-.mystack .chips { --chip: 30px; }
-.mystack-l { display: flex; flex-direction: column; line-height: 1.15; }
-.mystack-l small { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-.mystack-l b { font-size: 24px; color: var(--gold); font-weight: 800; }
 .hint { width: auto; max-width: 460px; background: #00000030; border: 0; border-radius: 12px; padding: 6px 12px; gap: 2px; }
 .hint-top { font-size: 15px; gap: 10px; justify-content: flex-start; }
 .eq { font-weight: 800; font-size: 14px; }
@@ -391,24 +386,10 @@ dialog::backdrop { background: #000a; }
   .actions:has(.act-r) .act-l { flex: 0 0 44%; justify-content: flex-start; }
   .actions:has(.act-r) .act-r { flex: 1; }
 }
-@media (max-width: 640px) { .mystack .chips { --chip: 22px; } .mystack-l b { font-size: 20px; } }
 
-/* Kendi çiplerin: değer başına kule */
-.chips.mine { gap: 8px; align-items: flex-end; }
-.chips.mine .col { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.chips.mine .den { font-size: 10px; font-weight: 800; color: #fff; background: var(--c); border-radius: 8px; padding: 0 5px; min-width: 22px; text-align: center; box-shadow: 0 0 0 1px #ffffff55; text-shadow: 0 1px 1px #000a; }
-.chips.mine .cnt { font-size: 11px; color: var(--muted); font-weight: 700; }
 .pchip[style*="ece6d6"] { color: #222; text-shadow: none; }
 
 /* ---------- Büyük çipler + sürükle-at ---------- */
-.mystack .chips { --chip: 44px; }
-.chips.mine .col { cursor: default; }
-.chips.mine .col:has(+ .col), .chips.mine .col { touch-action: none; }
-.actions:has(#raiseBtn) .chips.mine .col:not(.empty) { cursor: grab; }
-.actions:has(#raiseBtn) .chips.mine .col:not(.empty):hover .stack { transform: translateY(-3px); }
-.chips.mine .stack { transition: transform .12s; }
-.chips.mine .col.empty { opacity: .35; }
-.chips.mine .den { font-size: 12px; min-width: 28px; }
 .pchip { width: 62px; height: 62px; font-size: 16px; cursor: grab; touch-action: none; }
 .pchip.grab, .col.grab { cursor: grabbing; }
 #throwLayer { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
@@ -425,7 +406,6 @@ dialog::backdrop { background: #000a; }
 @keyframes landed { from { opacity: 1; transform: scale(.8); } to { opacity: 0; transform: scale(1.4); } }
 .rack-hint { font-size: 12px; color: var(--muted); width: 100%; text-align: center; }
 @media (max-width: 640px) {
-  .mystack .chips { --chip: 32px; }
   .pchip { width: 52px; height: 52px; font-size: 14px; }
 }
 
@@ -441,3 +421,47 @@ dialog::backdrop { background: #000a; }
 .btn.ready.on { background: linear-gradient(180deg, #3f9a5c, #2d7444); border-color: #6cc78a; color: #fff; display: flex; flex-direction: column; align-items: center; }
 .btn.ready.on small { font-size: 11px; font-weight: 500; opacity: .8; }
 .big-info { font-size: 16px; color: var(--gold); padding: 10px; }
+
+/* ---------- Kendi fişlerin: toplam kutusu + tek sıra üstten çipler ---------- */
+.mystack { display: flex; align-items: center; gap: 14px; }
+.bank {
+  display: flex; flex-direction: column; justify-content: center; min-width: 120px; padding: 8px 16px;
+  background: linear-gradient(180deg, #2a0a10, #170408); border: 1px solid #e2b84a55; border-radius: 14px;
+  box-shadow: inset 0 1px 0 #ffffff10, 0 6px 16px #0007; line-height: 1.1;
+}
+.bank small { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.bank b { font-size: 26px; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
+.bank em { font-style: normal; font-size: 12px; color: #f0d9a8; margin-top: 2px; }
+.tray {
+  display: flex; gap: 10px; padding: 8px 12px; border-radius: 40px;
+  background: radial-gradient(ellipse at 50% 0%, #3a0c14, #1a0408); border: 1px solid #5a1520; box-shadow: inset 0 3px 8px #0009;
+}
+.tray .col { position: relative; touch-action: none; }
+.tchip-top {
+  --s: 50px; width: var(--s); height: var(--s); border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle, var(--c) 52%, #fff 53% 58%, var(--c) 59%);
+  border: 4px dashed #ffffffd9; box-shadow: 0 0 0 2px var(--c), 0 3px 0 #0007, 0 5px 8px #0008;
+  color: #fff; font: 800 13px/1 system-ui, sans-serif; text-shadow: 0 1px 2px #000; transition: transform .12s;
+}
+.col[data-den="100"] .tchip-top { color: #222; text-shadow: none; }
+.tray .cnt {
+  position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px;
+  display: grid; place-items: center; font: 800 12px/1 system-ui, sans-serif;
+  background: #fff3d6; color: #3a0a10; box-shadow: 0 0 0 2px #1a0408, 0 2px 4px #0008;
+}
+.tray .col.empty { opacity: .3; }
+.actions:has(#raiseBtn) .tray .col:not(.empty) { cursor: grab; }
+.actions:has(#raiseBtn) .tray .col:not(.empty):hover .tchip-top { transform: translateY(-4px); }
+.pchip[style*="ece6d6"] span, .tchip[style*="ece6d6"] { color: #222; text-shadow: none; }
+@media (max-width: 640px) {
+  .mystack { flex-direction: column; gap: 8px; }
+  .tchip-top { --s: 40px; font-size: 11px; }
+  .tray { gap: 7px; padding: 6px 10px; }
+  .bank { flex-direction: row; align-items: baseline; gap: 8px; }
+  .bank b { font-size: 22px; }
+}
+.tchip-top i, .pchip i, .tchip i { font-style: normal; }
+.tchip-top i.lg { font-size: 10.5px; letter-spacing: -.3px; }
+.pchip i.lg { font-size: 13px; letter-spacing: -.3px; }
+.tchip i.lg { font-size: 10px; letter-spacing: -.3px; }
+@media (max-width: 640px) { .tchip-top i.lg { font-size: 9px; } }

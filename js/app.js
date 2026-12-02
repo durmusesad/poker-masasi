@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=17';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=18';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -114,9 +114,10 @@ function cardHTML(c, extra = '', attrs = '') {
   return `<div class="card ${red ? 'red' : ''} ${extra}" ${attrs}><span class="r">${r}<br>${SUIT[c[1]]}</span><span class="s">${SUIT[c[1]]}</span></div>`;
 }
 
-// Çipler: 5 renk, 5 değer. Giriş: 5'lik ve 10'luktan 10'ar, diğerlerinden 5'er = 1.025
-const DENOMS = [[100, '#1f1f24'], [50, '#2f5fb3'], [25, '#2e8b57'], [10, '#c0392b'], [5, '#ece6d6']];
-const START_SET = { 100: 5, 50: 5, 25: 5, 10: 10, 5: 10 };
+// Çipler: 5 renk, 5 değer. Giriş: 100'lük ve 200'lükten 10'ar, diğerlerinden 5'er = 20.500
+const DENOMS = [[2000, '#1f1f24'], [1000, '#2f5fb3'], [500, '#2e8b57'], [200, '#c0392b'], [100, '#ece6d6']];
+const START_SET = { 2000: 5, 1000: 5, 500: 5, 200: 10, 100: 10 };
+const chipLabel = d => `<i class="${d >= 1000 ? 'lg' : ''}">${d}</i>`;
 // Miktarı çiplere böl. caps verilirse her değerden en fazla giriş setindeki kadar (büyükten küçüğe), artanı büyük çiplerle
 function breakdown(n, caps = null) {
   const cnt = Object.fromEntries(DENOMS.map(([d]) => [d, 0]));
@@ -134,10 +135,13 @@ function chipsHTML(n, maxStacks = 4, per = 7) {
   return `<div class="chips">${stacks.map(s => `<div class="stack">${s.map(chipI).join('')}</div>`).join('')}</div>`;
 }
 // Oyuncunun kendi çipleri: her değer ayrı kule, altında adet
+// Oyuncunun kendi çipleri: her değerden tek çip (üstten), köşesinde adet
 function myChipsHTML(n) {
   const cnt = breakdown(n, START_SET);
-  return `<div class="chips mine">${DENOMS.filter(([d]) => cnt[d]).map(([d, c]) =>
-    `<div class="col" data-den="${d}" data-n="${cnt[d]}" style="--c:${c}"><div class="stack">${Array(Math.min(cnt[d], 12)).fill(c).map(chipI).join('')}</div><span class="den" style="--c:${c}">${d}</span><span class="cnt">×${cnt[d]}</span></div>`).join('')}</div>`;
+  return `<div class="tray">${DENOMS.slice().reverse().map(([d, c]) =>
+    `<div class="col${cnt[d] ? '' : ' empty'}" data-den="${d}" data-n="${cnt[d]}" style="--c:${c}" title="${fmt(d)}'lik çip">
+       <div class="tchip-top"><span>${chipLabel(d)}</span></div><b class="cnt">${cnt[d]}</b>
+     </div>`).join('')}</div>`;
 }
 
 // Animasyonlar: her öğe anahtarıyla bir kez oynar; yeniden çizimde kaldığı yerden sürer
@@ -410,8 +414,8 @@ function renderActions() {
   const hint = hintHTML(v, me, L).html;
   const mine = `
     <div class="mystack">
-      ${me.chips > 0 ? myChipsHTML(me.chips) : ''}
-      <div class="mystack-l"><small>Fişlerin</small><b>${fmt(me.chips)}</b>${me.bet > 0 ? `<small>Masada: ${fmt(me.bet)}</small>` : ''}</div>
+      <div class="bank"><small>Fişlerin</small><b>${fmt(me.chips)}</b>${me.bet > 0 ? `<em>Masada ${fmt(me.bet)}</em>` : ''}</div>
+      ${myChipsHTML(me.chips)}
     </div>`;
 
   if (L) {
@@ -435,7 +439,7 @@ function renderActions() {
       <div class="raisebox">
         <div class="pile" id="pile"></div>
         <div class="rack">
-          ${rack.map(x => `<button class="pchip" data-chip="${x}" style="--c:${chipColor(x)}" title="+${fmt(x)}"><span>${x}</span></button>`).join('')}
+          ${rack.map(x => `<button class="pchip" data-chip="${x}" style="--c:${chipColor(x)}" title="+${fmt(x)}"><span>${chipLabel(x)}</span></button>`).join('')}
           <button class="pchip allin" data-to="${L.maxTo}" title="Tüm fişlerin"><span>ALL<br>IN</span></button>
         </div>
         <div class="rack-hint">Çipleri tutup masaya sürükle ya da fırlat · tıklarsan da eklenir</div>
@@ -536,7 +540,7 @@ function makeChip(val, x, y) {
   el.style.setProperty('--c', chipColor(val));
   const R = CHIP_R();
   el.style.width = el.style.height = R * 2 + 'px';
-  el.innerHTML = `<span>${val}</span>`;
+  el.innerHTML = `<span>${chipLabel(val)}</span>`;
   layer().append(el);
   const c = { el, val, x, y, vx: 0, vy: 0, z: 0, vz: 0, rot: Math.random() * 360, spin: 0, R, entered: false, counted: false, state: 'drag' };
   thrown.push(c); drawChip(c);
@@ -669,8 +673,7 @@ function refreshMine() {
   for (const c of thrown) if (c.counted) used[c.val] = (used[c.val] || 0) + 1;
   for (const col of document.querySelectorAll('.col[data-den]')) {
     const d = +col.dataset.den, left = Math.max(0, +col.dataset.n - (used[d] || 0));
-    col.querySelector('.cnt').textContent = '×' + left;
-    col.querySelectorAll('.stack i').forEach((i, k) => i.style.visibility = k < left ? '' : 'hidden');
+    col.querySelector('.cnt').textContent = left;
     col.classList.toggle('empty', left === 0);
   }
 }

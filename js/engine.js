@@ -71,7 +71,7 @@ export function bestHand(cards) {
 export class Game {
   constructor(saved) {
     this.s = saved || {
-      settings: { startChips: 1025, sb: 5, bb: 10, turnSec: 30 },
+      settings: { startChips: 20500, sb: 100, bb: 200, turnSec: 30 },
       seats: Array(MAX_SEATS).fill(null),
       hostId: null, started: false, button: -1, phase: 'waiting',
       board: [], deck: [], currentBet: 0, minRaise: 0, toAct: -1,
@@ -325,11 +325,11 @@ export class Game {
     for (const pot of pots) {
       const top = Math.max(...pot.elig.map(p => ev[p.seat].score));
       const ws = pot.elig.filter(p => ev[p.seat].score === top).sort((a, b) => order(a) - order(b));
-      // En küçük çip 5: pay 5'in katı olarak bölünür, artan çipler sıradakilere gider
-      const share = Math.floor(pot.amount / ws.length / 5) * 5;
+      // En küçük çip 100: pay 100'ün katı olarak bölünür, artan çipler sıradakilere gider
+      const share = Math.floor(pot.amount / ws.length / 100) * 100;
       let rem = pot.amount - share * ws.length;
       for (const w of ws) {
-        const extra = Math.min(rem, 5);
+        const extra = Math.min(rem, 100);
         const a = share + extra;
         rem -= extra;
         w.chips += a;
@@ -377,10 +377,10 @@ export class Game {
   updateSettings(o) {
     const st = this.s.settings;
     const num = (v, min, max, d) => { v = Math.floor(Number(v)); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d; };
-    const r5 = v => Math.max(5, Math.round(v / 5) * 5);
-    st.startChips = r5(num(o.startChips, 100, 1e7, st.startChips));
-    st.bb = r5(num(o.bb, 5, 1e6, st.bb));
-    st.sb = r5(num(o.sb, 5, st.bb, st.sb));
+    const r = v => Math.max(100, Math.round(v / 100) * 100);   // en küçük çip 100
+    st.startChips = r(num(o.startChips, 1000, 1e8, st.startChips));
+    st.bb = r(num(o.bb, 100, 1e7, st.bb));
+    st.sb = r(num(o.sb, 100, st.bb, st.sb));
     st.turnSec = num(o.turnSec, 10, 300, st.turnSec);
   }
 
