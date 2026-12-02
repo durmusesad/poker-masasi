@@ -73,7 +73,7 @@ export class Game {
     this.s = saved || {
       settings: { startChips: 1025, sb: 5, bb: 10, turnSec: 30 },
       seats: Array(MAX_SEATS).fill(null),
-      hostId: null, started: true, button: -1, phase: 'waiting',
+      hostId: null, started: false, button: -1, phase: 'waiting',
       board: [], deck: [], currentBet: 0, minRaise: 0, toAct: -1,
       handNo: 0, log: [], result: null, turnDeadline: 0, nextHandAt: 0,
     };
@@ -115,15 +115,16 @@ export class Game {
     return -1;
   }
 
-  addPlayer(id, name) {
+  // seat verilirse o koltuğa oturur (boş olmalı), verilmezse ilk boş koltuğa
+  addPlayer(id, name, seat = -1) {
     let p = this.find(id);
     if (p) { if (name) p.name = name; p.connected = true; p.leaving = false; return p; }
-    const seat = this.s.seats.findIndex(x => !x);
-    if (seat < 0) return null;
+    if (seat < 0) seat = this.s.seats.findIndex(x => !x);
+    if (!(seat >= 0 && seat < MAX_SEATS) || this.s.seats[seat]) return null;
     p = {
       id, name, seat, chips: this.s.settings.startChips, hole: [], folded: false, allIn: false,
       bet: 0, contrib: 0, acted: false, inHand: false, connected: true, sitOut: false,
-      lastAction: '', leaving: false, shown: false,
+      lastAction: '', leaving: false, shown: false, ready: false,
     };
     this.s.seats[seat] = p;
     this.log(`${name} masaya oturdu.`);
@@ -162,6 +163,17 @@ export class Game {
     this.log(`${p.name} masadan kalktı.`);
   }
 
+  setReady(id, v) {
+    const p = this.find(id);
+    if (!p || this.s.started) return;
+    p.ready = !!v;
+  }
+  // Oyun başlamadıysa: masadaki (bağlı, molada olmayan, fişi olan) herkes hazır ve en az 2 kişi
+  allReady() {
+    const e = this.eligible();
+    return e.length >= 2 && e.every(p => p.ready);
+  }
+
   eligible() { return this.players.filter(p => p.chips > 0 && !p.sitOut && !p.leaving && p.connected); }
   canStart() { return this.eligible().length >= 2; }
 
@@ -174,7 +186,7 @@ export class Game {
   startHand() {
     const s = this.s;
     const elig = this.eligible();
-    if (elig.length < 2) { s.phase = 'waiting'; return false; }
+    if (elig.length < 2) { s.phase = 'waiting'; s.started = false; for (const p of this.players) p.ready = false; return false; }
     s.handNo++; s.board = []; s.result = null; s.deck = newDeck();
     for (const p of this.players) {
       Object.assign(p, { hole: [], folded: false, allIn: false, bet: 0, contrib: 0, acted: false, inHand: elig.includes(p), lastAction: '', shown: false });
@@ -387,10 +399,13 @@ export class Game {
       p.lastAction += ' (süre)';
       return true;
     }
-    if ((s.phase === 'handover' && now > s.nextHandAt) || (s.phase === 'waiting' && s.started && this.canStart())) {
+    if ((s.phase === 'handover' && now > s.nextHandAt) || (s.phase === 'waiting' && (s.started ? this.canStart() : this.allReady()))) {
+      if (s.phase === 'waiting' && !s.started) { s.started = true; this.log('Herkes hazır, oyun başlıyor!'); }
       if (s.phase === 'handover' && !this.canStart()) {
         // El bitti ama yeni el için oyuncu yok: masayı temizle
         s.phase = 'waiting'; s.board = []; s.result = null; s.currentBet = 0; s.toAct = -1;
+        s.started = false; // yeniden herkesin hazır olması beklenir
+        for (const p of this.players) p.ready = false;
         for (const p of this.players) if (p.leaving) { s.seats[p.seat] = null; this.log(`${p.name} masadan kalktı.`); }
         for (const p of this.players) Object.assign(p, { hole: [], bet: 0, contrib: 0, inHand: false, folded: false, allIn: false, lastAction: '', shown: false });
         return true;
@@ -408,13 +423,13 @@ export class Game {
     const v = {
       phase: s.phase, board: s.board, button: s.button, toAct: s.toAct, handNo: s.handNo,
       currentBet: s.currentBet, settings: s.settings, log: s.log.slice(-12), result: s.result,
-      started: s.started, canStart: this.canStart(), chat: s.chat,
+      started: s.started, canStart: this.canStart(), chat: s.chat, maxSeats: MAX_SEATS,
       pot: this.players.reduce((a, p) => a + p.contrib - p.bet, 0),
       turnLeft: this.inBetting() ? Math.max(0, s.turnDeadline - now) : 0,
       nextHandIn: s.phase === 'handover' ? Math.max(0, s.nextHandAt - now) : 0,
       seats: s.seats.map(p => p && {
         seat: p.seat, name: p.name, chips: p.chips, bet: p.bet, folded: p.folded, allIn: p.allIn,
-        inHand: p.inHand, connected: p.connected, sitOut: p.sitOut, lastAction: p.lastAction,
+        inHand: p.inHand, connected: p.connected, sitOut: p.sitOut, lastAction: p.lastAction, ready: !!p.ready,
         isMe: p.id === id, isHost: p.id === s.hostId, isBot: !!p.bot,
         hole: p.id === id || (reveal && p.shown) ? p.hole : null,
         cardCount: p.inHand && !p.folded ? p.hole.length : 0,

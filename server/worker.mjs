@@ -18,14 +18,14 @@ export default {
 export class PokerTable {
   constructor(ctx) {
     this.ctx = ctx;
-    this.conns = new Map();         // ws -> oyuncu id
+    this.conns = new Map();         // ws -> oyuncu id (oturmamış izleyiciler de)
+    this.names = new Map();         // id -> ad (koltuk seçince kullanılır)
     this.game = null;
     this.timer = null;
     this.dirty = false;
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get('s');
       this.game = new Game(s || null);
-      this.game.s.started = true;
       // Sunucu yeniden başladıysa herkes bağlantısız sayılır, geri gelince devam eder
       const now = Date.now();
       for (const p of this.game.players) { p.connected = false; p.offAt = p.offAt || now; }
@@ -83,11 +83,13 @@ export class PokerTable {
     const g = this.game;
     if (m.t === 'ping') { ws.send('{"t":"pong"}'); return; }
     if (m.t === 'join') {
+      // Masaya izleyici olarak gelir; daha önce oturmuşsa koltuğuna geri döner
       const id = String(m.id || '').slice(0, 64);
       if (!id) return;
-      const p = g.addPlayer(id, String(m.name || '').trim().slice(0, 16) || 'Oyuncu');
-      if (!p) { ws.send(JSON.stringify({ t: 'full' })); return; }
-      p.offAt = 0;
+      const name = String(m.name || '').trim().slice(0, 16) || 'Oyuncu';
+      this.names.set(id, name);
+      const p = g.find(id);
+      if (p) { g.addPlayer(id, name); p.offAt = 0; }
       // Aynı oyuncu başka bağlantıdan geldiyse eskisini kapat
       for (const [w, i] of this.conns) if (i === id && w !== ws) { this.conns.delete(w); try { w.send(JSON.stringify({ t: 'replaced' })); w.close(1000, 'replaced'); } catch { } }
       this.conns.set(ws, id);
@@ -99,6 +101,16 @@ export class PokerTable {
     let err = null;
     const isHost = id === g.s.hostId;
     switch (m.t) {
+      case 'take': {
+        if (g.find(id)) { err = 'Zaten oturuyorsun.'; break; }
+        const seat = Math.floor(Number(m.seat));
+        const p = g.addPlayer(id, this.names.get(id) || 'Oyuncu', seat);
+        if (!p) err = 'Bu koltuk dolu.';
+        else p.offAt = 0;
+        break;
+      }
+      case 'stand': g.removePlayer(id); break;
+      case 'ready': g.setReady(id, m.v); break;
       case 'act': err = g.act(id, m.a, m.amount); break;
       case 'rebuy': err = g.rebuy(id); break;
       case 'sit': g.setSitOut(id, !!m.out); break;
@@ -139,7 +151,7 @@ export class PokerTable {
       else { g.removePlayer(p.id); ch = true; }
     }
     // Masada kimse kalmadıysa yeni masa
-    if (!g.players.length && g.s.handNo) { this.game = new Game(); this.game.s.started = true; ch = true; }
+    if (!g.players.length && g.s.handNo) { this.game = new Game(); ch = true; }
     if (ch) this.broadcast();
     // Kimse bağlı değilse ve masa boşsa zamanlayıcıyı durdur (Durable Object uyuyabilsin)
     if (!this.conns.size && !this.game.players.some(p => p.offAt && now - p.offAt <= OFF_LIMIT)) this.stop();

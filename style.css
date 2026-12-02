@@ -428,3 +428,16 @@ dialog::backdrop { background: #000a; }
   .mystack .chips { --chip: 32px; }
   .pchip { width: 52px; height: 52px; font-size: 14px; }
 }
+
+/* ---------- Boş koltuklar + hazır ---------- */
+.seat.empty .plate.empty-plate {
+  display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
+  background: #00000040; border: 2px dashed #e2b84a55; color: #f0d9a8aa; font: 600 13px system-ui, sans-serif; box-shadow: none;
+}
+.seat.empty button.take { cursor: pointer; color: var(--gold); border-color: #e2b84aaa; transition: transform .12s, background .12s; }
+.seat.empty button.take:hover { background: #e2b84a26; transform: scale(1.05); }
+.seat.empty button.take b { font-size: 18px; }
+.rdy { color: #7fd99a; font-weight: 700; }
+.btn.ready.on { background: linear-gradient(180deg, #3f9a5c, #2d7444); border-color: #6cc78a; color: #fff; display: flex; flex-direction: column; align-items: center; }
+.btn.ready.on small { font-size: 11px; font-weight: 500; opacity: .8; }
+.big-info { font-size: 16px; color: var(--gold); padding: 10px; }

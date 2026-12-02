@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=15';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=16';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -198,19 +198,30 @@ function render() {
   if (v.phase === 'handover' && v.result) {
     res = v.result.winners.map(w => `<div><b>${esc(w.name)}</b> ${fmt(w.amount)} kazandı${w.hand ? ` · ${esc(w.hand)}` : ''}</div>`).join('');
   } else if (v.phase === 'waiting') {
-    res = `<div class="muted">En az 2 oyuncu bekleniyor…</div>`;
+    const seated = v.seats.filter(p => p && p.connected && !p.sitOut);
+    const rd = seated.filter(p => p.ready).length;
+    res = `<div class="muted">${seated.length < 2 ? 'En az 2 oyuncu bekleniyor… Boş koltuğa oturabilirsin.'
+      : v.started ? 'Yeni el başlıyor…' : `Herkesin hazır olması bekleniyor <b>${rd}/${seated.length}</b>`}</div>`;
   }
   $('#result').innerHTML = res;
 
   // Koltuklar
   const html = [];
-  // Oyuncuları kendimden başlayarak saat yönünde, masaya eşit aralıkla diz
-  const occ = v.seats.filter(Boolean).sort((a, b) => ((a.seat - mySeat + MAX_SEATS) % MAX_SEATS) - ((b.seat - mySeat + MAX_SEATS) % MAX_SEATS));
-  const slots = Math.max(occ.length, v.me ? 2 : 1);
+  // 5 sabit koltuk; oturuyorsam benimki hep altta, saat yönünde diğerleri
+  const N = v.maxSeats || MAX_SEATS;
+  const seatAng = k => Math.PI / 2 + ((k - mySeat + N) % N) * 2 * Math.PI / N;
+  const seatXY = k => { const a = seatAng(k); return [50 + 45 * se(Math.cos(a)), 50 + 44 * se(Math.sin(a))]; };
+  const occ = v.seats.filter(Boolean);
+  for (let k = 0; k < N; k++) if (!v.seats[k]) {
+    const [x, y] = seatXY(k);
+    html.push(`<div class="seat empty" style="left:${x}%;top:${y}%">${v.me
+      ? '<div class="plate empty-plate"><span>Boş koltuk</span></div>'
+      : `<button class="plate empty-plate take" data-take="${k}"><b>＋</b><span>Otur</span></button>`}</div>`);
+  }
   const dealt = occ.filter(p => p.cardCount || (p.hole && p.hole.length));
   const wonBy = new Map(v.phase === 'handover' && v.result ? v.result.winners.map(w => [w.seat, w.amount]) : []);
-  for (const [i, p] of occ.entries()) {
-    const ang = Math.PI / 2 + (v.me ? i : i + 0.5) * 2 * Math.PI / slots;
+  for (const p of occ) {
+    const ang = seatAng(p.seat);
     const c = Math.cos(ang), s = Math.sin(ang);
     const x = 50 + 45 * se(c), y = 50 + 44 * se(s);
     const bx = 50 + 34 * se(c), by = 50 + (s < 0 ? 29 : 21) * se(s);
@@ -227,6 +238,7 @@ function render() {
     if (!p.connected) status = 'Bağlantı yok';
     else if (p.sitOut) status = 'Mola';
     else if (p.chips === 0 && !p.inHand) status = 'Fiş yok';
+    else if (v.phase === 'waiting' && !v.started) status = p.ready ? '<span class="rdy">✓ Hazır</span>' : 'Hazır değil';
     const won = wonBy.get(p.seat);
     const said = (v.chat || []).filter(m => m.seat === p.seat && m.name === p.name && Date.now() - m.at < 5000).pop();
     html.push(`
@@ -253,6 +265,7 @@ function render() {
   // Üst bar
   $('#settingsBtn').hidden = !(v.me && v.me.isHost);
   $('#sitBtn').hidden = !v.me;
+  $('#standBtn').hidden = !v.me;
   if (v.me) $('#sitBtn').textContent = v.me.sitOut ? 'Oyuna dön' : 'Mola ver';
 
   renderActions();
@@ -378,13 +391,18 @@ function renderActions() {
   const box = $('#actions');
   const me = v.me && v.seats[v.me.seat];
   const L = v.me && v.me.legal;
-  const key = JSON.stringify([v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.bet, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length]);
+  const key = JSON.stringify([v.seats.map(p => p && [p.ready, p.connected, p.sitOut]), v.me && v.me.seat, v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.bet, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length]);
   if (key === lastActionKey) return;
   lastActionKey = key;
   extra = 0; extraHist = [];
   clearThrown();
 
-  if (!v.me) { box.innerHTML = '<div class="info">İzleyici olarak bakıyorsun.</div>'; return; }
+  if (!v.me) {
+    box.innerHTML = v.seats.some(p => !p)
+      ? '<div class="info big-info">👆 Masadaki boş bir koltuğa tıklayıp otur</div>'
+      : '<div class="info big-info">Masa dolu, izliyorsun. Bir koltuk boşalınca oturabilirsin.</div>';
+    return;
+  }
   const hint = hintHTML(v, me, L).html;
   const mine = `
     <div class="mystack">
@@ -454,7 +472,13 @@ function renderActions() {
   }
 
   let info = '';
-  if (v.phase === 'waiting') {
+  if (v.phase === 'waiting' && !v.started) {
+    const seated = v.seats.filter(p => p && p.connected && !p.sitOut);
+    info = me.ready
+      ? `<button class="btn ready on big" id="readyBtn">✓ Hazırsın<small>vazgeçmek için tıkla</small></button>`
+      : `<button class="btn primary big" id="readyBtn">Hazırım</button>`;
+    info += `<div class="info">${seated.length < 2 ? 'Oyun için en az 2 kişi gerekli.' : `${seated.filter(p => p.ready).length}/${seated.length} kişi hazır · herkes hazır olunca başlar`}</div>`;
+  } else if (v.phase === 'waiting') {
     info = '';
   } else if (v.phase === 'handover') {
     info = '<div class="info" id="nextIn"></div>';
@@ -466,6 +490,7 @@ function renderActions() {
     ? '<button class="btn primary" id="rebuyBtn">Yeniden fiş al</button>' : '';
   box.innerHTML = `<div class="act-l">${mine}${hint}</div>` + (info || rebuy ? `<div class="act-r">${info}${rebuy}</div>` : '');
   $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
+  $('#readyBtn')?.addEventListener('click', () => send({ t: 'ready', v: !me.ready }));
   bindHelp();
 }
 
@@ -715,6 +740,8 @@ setInterval(tickTimer, 200);
 
 // ---------- Üst bar düğmeleri ----------
 $('#sitBtn').onclick = () => send({ t: 'sit', out: !view.me.sitOut });
+$('#standBtn').onclick = () => send({ t: 'stand' });
+$('#seats').addEventListener('click', e => { const b = e.target.closest('[data-take]'); if (b) send({ t: 'take', seat: +b.dataset.take }); });
 
 const dlg = $('#settingsDlg');
 $('#settingsBtn').onclick = () => {

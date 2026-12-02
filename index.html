@@ -6,7 +6,7 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <main id="lobby" class="screen">
@@ -14,7 +14,7 @@
   <div class="lobby-card">
     <div class="logo-chip"><span>♠</span></div>
     <h1>POKER <em>MASASI</em></h1>
-    <p class="sub">Texas Hold'em · tek masa · en fazla 5 kişi</p>
+    <p class="sub">Texas Hold'em · tek masa · 5 koltuk</p>
     <label>Adın
       <input id="nameIn" maxlength="16" autocomplete="nickname" placeholder="ör. Esad">
     </label>
@@ -30,6 +30,7 @@
     <div class="spacer"></div>
     <button id="settingsBtn" class="btn small" hidden>Masa ayarları</button>
     <button id="sitBtn" class="btn small"></button>
+    <button id="standBtn" class="btn small" hidden>Kalk</button>
   </header>
   <div id="banner" class="banner" hidden></div>
   <section class="table-wrap">
@@ -102,6 +103,6 @@
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=15"></script>
+<script type="module" src="js/app.js?v=16"></script>
 </body>
 </html>
