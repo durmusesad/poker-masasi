@@ -387,7 +387,12 @@ export class Game {
       return true;
     }
     if ((s.phase === 'handover' && now > s.nextHandAt) || (s.phase === 'waiting' && s.started && this.canStart())) {
-      if (s.phase === 'handover' && !this.canStart()) { s.phase = 'waiting'; return true; }
+      if (s.phase === 'handover' && !this.canStart()) {
+        // El bitti ama yeni el için oyuncu yok: masayı temizle
+        s.phase = 'waiting'; s.board = []; s.result = null; s.currentBet = 0; s.toAct = -1;
+        for (const p of this.players) Object.assign(p, { hole: [], bet: 0, contrib: 0, inHand: false, folded: false, allIn: false, lastAction: '', shown: false });
+        return true;
+      }
       return this.startHand();
     }
     return false;

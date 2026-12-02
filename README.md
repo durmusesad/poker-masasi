@@ -6,7 +6,7 @@ Arkadaşlarla tarayıcıdan, kayıt olmadan Texas Hold'em (sanal fiş, gerçek p
 
 ## Nasıl çalışır
 - Biri "Yeni masa aç" der, davet linkini paylaşır; diğerleri linke girip katılır (en fazla 9 kişi).
-- Sunucu yok: masayı açanın tarayıcısı krupiyedir, oyuncular ona WebRTC ([PeerJS](https://peerjs.com)) ile bağlanır.
+- Tek masa, oyun Cloudflare Worker + Durable Object üzerinde çalışır (`server/`); sayfa GitHub Pages’te, oyuncular WebSocket ile bağlanır. Sunucu güncellemesi: `cd server && npx wrangler deploy`.
   Her oyuncuya sadece kendi kartları gönderilir.
 - Masa sahibinin sekmesi kapanırsa oyun durur; aynı tarayıcıdan "Önceki masanı geri aç" ile kaldığı yerden devam edilir.
 

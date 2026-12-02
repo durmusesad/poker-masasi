@@ -1,10 +1,11 @@
-import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=13';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=14';
 
 const $ = s => document.querySelector(s);
-const PREFIX = 'pokermasasi-dx26-';
-const TABLE = 'tekmasa';           // herkes aynı masaya oturur
+// Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
+const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+  ? 'ws://localhost:8787'
+  : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const OFF_LIMIT = 120e3;           // 2 dk bağlanmayan oyuncu masadan kalkar
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -24,12 +25,10 @@ function ensureOwnToken() {
   token = crypto.randomUUID(); sessionStorage.setItem('pk_tab_token', token); tokenInUse = false;
 }
 
-let mode = null;        // 'host' | 'guest'
-let peer = null;
-let game = null;        // sadece krupiye tarayıcısında
-let hostId = null;
-const conns = new Map(); // krupiye: conn -> oyuncu id
-let hostConn = null;     // misafir: krupiyeye bağlantı
+let mode = null;        // bağlanırken/bağlıyken dolu
+let ws = null;
+let stopped = false;    // masadan çıkarıldı / başka sekmede açıldı: yeniden bağlanma
+let wsTries = 0;
 let joined = false;
 let myName = '';
 let view = null, viewAt = 0;
@@ -61,182 +60,47 @@ $('#enterBtn').onclick = () => {
   const n = getName(); if (!n) return;
   myName = n; setBusy(true); lobbyMsg('Masaya bağlanılıyor…');
   if (bc) bc.postMessage({ q: 'kim', token });
-  setTimeout(() => { ensureOwnToken(); enterTries = 0; enter(); }, bc ? 250 : 0);
+  setTimeout(() => { ensureOwnToken(); wsTries = 0; stopped = false; connect(); }, bc ? 250 : 0);
 };
 $('#nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enterBtn').click(); });
 
 function showGame() { $('#lobby').hidden = true; $('#game').hidden = false; }
 
-// Masa tek: krupiye yoksa krupiye ol, varsa ona bağlan.
-let enterTries = 0;
-function enter() {
-  if (peer && !peer.destroyed) peer.destroy();
-  mode = null; hostConn = null;
-  if (++enterTries > 5) { setBusy(false); lobbyMsg('Masaya bağlanılamadı. İnternetini kontrol edip tekrar dene.'); banner(joined ? 'Masaya bağlanılamadı. Sayfayı yenile.' : ''); return; }
-  if (enterTries > 1) lobbyMsg(`Masaya bağlanılıyor… (${enterTries}. deneme)`);
-  startHost();
-}
-const retryEnter = ms => setTimeout(enter, ms + Math.random() * 1500);
-
-// ---------- Krupiye (masayı ilk açanın tarayıcısı) ----------
-function loadSaved() {
-  try {
-    const sv = JSON.parse(localStorage.getItem('pk_table2') || 'null');
-    return sv && Date.now() - sv.savedAt < 12 * 3600e3 && sv.hostId === token ? sv : null;
-  } catch { return null; }
-}
-
-function startHost() {
-  const p = new Peer(PREFIX + TABLE);
-  peer = p;
-  p.on('open', () => {
-    mode = 'host'; enterTries = 0;
-    if (!game) {
-      const sv = loadSaved();
-      game = new Game(sv ? sv.state : null);
-      hostId = token; game.s.hostId = hostId; game.s.started = true;
-      const now = Date.now();
-      for (const q of game.players) {
-        if (q.bot) game.removePlayer(q.id);
-        else if (q.id !== hostId) { q.connected = false; q.offAt = now; }
-      }
-      game.addPlayer(hostId, myName);
-    }
-    setBusy(false); lobbyMsg(''); banner('');
-    showGame(); broadcast();
-    if (!hostTimer) hostTimer = setInterval(hostTick, 400);
-  });
-  p.on('connection', conn => {
-    conn.on('data', m => onHostMsg(conn, m));
-    conn.on('close', () => onConnClose(conn));
-    conn.on('error', () => onConnClose(conn));
-  });
-  p.on('disconnected', () => { if (!p.destroyed && mode === 'host') setTimeout(() => p.reconnect(), 1500); });
-  p.on('error', e => {
-    if (peer !== p) return;
-    if (e.type === 'unavailable-id' && !mode) { p.destroy(); startGuest(); }
-    else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) {
-      if (!mode) { p.destroy(); retryEnter(2500); lobbyMsg('Sunucuya ulaşılamadı, tekrar deneniyor…'); }
-      else banner('Bağlantı sorunu, yeniden deneniyor…');
-    }
-  });
-}
-let hostTimer = null;
-
-function hostTick() {
-  if (mode !== 'host') return;
-  const now = Date.now();
-  let ch = game.tick(now);
-  for (const q of game.players) if (!q.connected && q.id !== hostId && q.offAt && now - q.offAt > OFF_LIMIT && !q.leaving) { game.removePlayer(q.id); ch = true; }
-  if (ch) broadcast();
-}
-
-function onConnClose(conn) {
-  const id = conns.get(conn);
-  if (!conns.delete(conn) || !id) return;
-  if (![...conns.values()].includes(id)) {
-    game.setConnected(id, false);
-    const q = game.find(id); if (q) q.offAt = Date.now();
-    broadcast();
-  }
-}
-
-function onHostMsg(conn, m) {
-  if (!m || typeof m !== 'object') return;
-  if (m.t === 'join') {
-    const id = String(m.id || '').slice(0, 64);
-    if (!id || id === hostId) { conn.send({ t: 'err', msg: 'Bu tarayıcı zaten masada.' }); return; }
-    const p = game.addPlayer(id, String(m.name || '').trim().slice(0, 16) || 'Oyuncu');
-    if (!p) { conn.send({ t: 'full' }); return; }
-    p.offAt = 0;
-    for (const [c, i] of conns) if (i === id && c !== conn) { conns.delete(c); c.close(); }
-    conns.set(conn, id);
-    broadcast();
-    return;
-  }
-  const id = conns.get(conn);
-  if (id) command(id, m);
-}
-
-function command(id, m) {
-  if (mode === 'guest') { if (hostConn && hostConn.open) hostConn.send(m); return; }
-  if (mode !== 'host') return;
-  let err = null;
-  const isHost = id === hostId;
-  switch (m.t) {
-    case 'act': err = game.act(id, m.a, m.amount); break;
-    case 'rebuy': err = game.rebuy(id); break;
-    case 'sit': game.setSitOut(id, m.out); break;
-    case 'leave': game.removePlayer(id); break;
-    case 'chat': err = game.addChat(id, m.text); break;
-    case 'settings': if (isHost) game.updateSettings(m.v || {}); break;
-    case 'kick': if (isHost) { const p = game.s.seats[m.seat]; if (p && p.id !== hostId) { game.removePlayer(p.id); for (const [c, i] of conns) if (i === p.id) { c.send({ t: 'kicked' }); conns.delete(c); setTimeout(() => c.close(), 300); } } } break;
-    default: return;
-  }
-  if (err) sendErr(id, err);
-  broadcast();
-}
-
-function sendErr(id, msg) {
-  if (id === hostId) return toast(msg);
-  for (const [c, i] of conns) if (i === id && c.open) c.send({ t: 'err', msg });
-}
-
-function broadcast() {
-  for (const [c, id] of conns) if (c.open) c.send({ t: 'state', v: game.view(id) });
-  view = game.view(hostId); viewAt = Date.now();
-  render();
-  try { localStorage.setItem('pk_table2', JSON.stringify({ hostId, state: game.s, savedAt: Date.now() })); } catch { }
-}
-
-// ---------- Misafir ----------
-function startGuest() {
-  const p = new Peer();
-  peer = p;
-  mode = 'guest';
-  p.on('open', () => connectHost(p));
-  p.on('disconnected', () => { if (!p.destroyed) setTimeout(() => p.reconnect(), 1500); });
-  p.on('error', e => {
-    if (peer !== p) return;
-    if (e.type === 'peer-unavailable') {
-      // Krupiye gitmiş: masayı biz devralmayı deneriz (ilk gelen krupiye olur)
-      if (joined) banner('Masayı açan ayrıldı, masa yeniden kuruluyor…');
-      p.destroy(); retryEnter(1500);
-    } else if (['network', 'server-error', 'socket-error'].includes(e.type) && !joined) {
-      p.destroy(); retryEnter(2500); lobbyMsg('Sunucuya ulaşılamadı, tekrar deneniyor…');
-    }
-  });
-}
-
-function connectHost(p) {
-  if (p.destroyed || peer !== p) return;
-  const conn = p.connect(PREFIX + TABLE, { reliable: true });
-  hostConn = conn;
-  const failT = setTimeout(() => { if (!conn.open && peer === p) { p.destroy(); retryEnter(1000); } }, 12000);
-  conn.on('open', () => {
-    clearTimeout(failT); conn.send({ t: 'join', id: token, name: myName });
-    setTimeout(() => { if (!joined && peer === p) { p.destroy(); retryEnter(500); } }, 8000);
-  });
-  conn.on('data', m => {
+// ---------- Sunucu bağlantısı ----------
+function connect() {
+  mode = 'ws';
+  const w = new WebSocket(SERVER);
+  ws = w;
+  // Sunucu uyuyorsa ilk açılış birkaç saniye sürebilir
+  const slowT = setTimeout(() => { if (!joined && w.readyState === 0) lobbyMsg('Masa hazırlanıyor, birkaç saniye…'); }, 3000);
+  const failT = setTimeout(() => { if (w.readyState !== 1) w.close(); }, 20000);
+  w.onopen = () => { clearTimeout(failT); wsTries = 0; w.send(JSON.stringify({ t: 'join', id: token, name: myName })); };
+  w.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'state') {
       if (!joined) { joined = true; setBusy(false); lobbyMsg(''); showGame(); }
-      enterTries = 0; banner(''); view = m.v; viewAt = Date.now(); render();
-    } else if (m.t === 'err') {
-      if (joined) toast(m.msg);
-      else if (m.msg.includes('zaten masada')) { token = crypto.randomUUID(); sessionStorage.setItem('pk_tab_token', token); conn.send({ t: 'join', id: token, name: myName }); }
-      else { p.destroy(); setBusy(false); lobbyMsg(m.msg); }
-    }
-    else if (m.t === 'full') { p.destroy(); setBusy(false); lobbyMsg('Masa dolu (en fazla 5 kişi).'); if (joined) location.reload(); }
-    else if (m.t === 'kicked') { p.destroy(); toast('Masadan çıkarıldın.', 5000); setTimeout(() => location.reload(), 1500); }
-  });
-  conn.on('close', () => {
-    if (hostConn !== conn || p.destroyed || peer !== p) return;
-    banner('Bağlantı koptu, yeniden bağlanılıyor…');
-    p.destroy(); retryEnter(1500);
-  });
+      banner(''); view = m.v; viewAt = Date.now(); render();
+    } else if (m.t === 'err') toast(m.msg);
+    else if (m.t === 'full') { stopped = true; w.close(); setBusy(false); mode = null; lobbyMsg('Masa dolu (en fazla 5 kişi). Biri kalkınca tekrar dene.'); }
+    else if (m.t === 'kicked') { stopped = true; toast('Masadan çıkarıldın.', 5000); setTimeout(() => location.reload(), 1500); }
+    else if (m.t === 'replaced') { stopped = true; banner('Masa başka bir sekmede açıldı. Buradan devam etmek için sayfayı yenile.'); }
+  };
+  w.onclose = () => {
+    clearTimeout(failT); clearTimeout(slowT);
+    if (ws !== w || stopped) return;
+    wsTries++;
+    if (!joined && wsTries >= 4) { setBusy(false); mode = null; lobbyMsg('Sunucuya bağlanılamadı. İnternetini kontrol edip tekrar dene.'); return; }
+    if (joined) banner('Bağlantı koptu, yeniden bağlanılıyor…');
+    else lobbyMsg(`Masaya bağlanılıyor… (${wsTries + 1}. deneme)`);
+    setTimeout(() => { if (ws === w && !stopped) connect(); }, Math.min(6000, 800 * wsTries));
+  };
 }
+// Telefon uykudan dönünce hemen yeniden bağlan
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && joined && !stopped && ws && ws.readyState > 1) { wsTries = 0; connect(); }
+});
 
-const send = m => command(mode === 'host' ? hostId : token, m);
+const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Bağlantı bekleniyor…'); };
 
 // ---------- Çizim ----------
 function cardHTML(c, extra = '', attrs = '') {
@@ -868,4 +732,3 @@ dlg.addEventListener('close', () => {
   toast('Ayarlar kaydedildi');
 });
 
-window.addEventListener('beforeunload', e => { if (mode === 'host' && conns.size) { e.preventDefault(); e.returnValue = ''; } });
