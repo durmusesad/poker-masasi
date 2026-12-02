@@ -1,4 +1,4 @@
-import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=9';
+import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=10';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
@@ -351,7 +351,6 @@ function render() {
 
   renderActions();
   renderChat();
-  $('#log').innerHTML = v.log.slice().reverse().map(l => `<div>${esc(l)}</div>`).join('');
   tickTimer();
 }
 
@@ -480,7 +479,7 @@ function renderActions() {
   lastActionKey = key;
   extra = 0; extraHist = [];
 
-  if (!v.me) { box.innerHTML = '<div class="info">İzleyici olarak bakıyorsun.</div>'; return; }
+  if (!v.me) { box.hidden = false; box.innerHTML = '<div class="info">İzleyici olarak bakıyorsun.</div>'; return; }
   const hint = hintHTML(v, me, L).html;
 
   if (L) {
@@ -492,6 +491,7 @@ function renderActions() {
     const half = v.currentBet + Math.floor((pot + L.toCall) / 2), full = v.currentBet + pot + L.toCall;
     if (half > L.minTo && half < L.maxTo) presets.push(['½ Pot', half]);
     if (full > L.minTo && full < L.maxTo) presets.push(['Pot', full]);
+    box.hidden = false;
     box.innerHTML = `
       ${hint ? `<div class="act-l">${hint}</div>` : ''}
       <div class="act-r">
@@ -539,7 +539,7 @@ function renderActions() {
 
   let info = '';
   if (v.phase === 'waiting') {
-    info = '<div class="info">Arkadaşların bekleniyor… En az 2 kişi olunca el kendiliğinden başlar.</div>';
+    info = '';
   } else if (v.phase === 'handover') {
     info = '<div class="info" id="nextIn"></div>';
   } else {
@@ -548,6 +548,7 @@ function renderActions() {
   }
   const rebuy = me.chips === 0 && !(me.inHand && !me.folded && v.phase !== 'handover' && v.phase !== 'waiting')
     ? '<button class="btn primary" id="rebuyBtn">Yeniden fiş al</button>' : '';
+  box.hidden = !hint && !info && !rebuy;
   box.innerHTML = (hint ? `<div class="act-l">${hint}</div>` : '') + `<div class="act-r">${info}${rebuy}</div>`;
   $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
   bindHelp();
