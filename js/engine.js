@@ -156,7 +156,8 @@ export class Game {
       if (live.length === 1) this.winUncontested(live[0]);
       return;
     }
-    if (p.inHand && this.s.phase !== 'waiting') { p.leaving = true; return; }
+    // El oynanırken (bahis dışı ara anlarda) kalkış el sonuna kalır; sonuç ekranında ve beklemede hemen kalkar
+    if (p.inHand && this.inBetting()) { p.leaving = true; return; }
     this.s.seats[p.seat] = null;
     this.log(`${p.name} masadan kalktı.`);
   }
@@ -390,6 +391,7 @@ export class Game {
       if (s.phase === 'handover' && !this.canStart()) {
         // El bitti ama yeni el için oyuncu yok: masayı temizle
         s.phase = 'waiting'; s.board = []; s.result = null; s.currentBet = 0; s.toAct = -1;
+        for (const p of this.players) if (p.leaving) { s.seats[p.seat] = null; this.log(`${p.name} masadan kalktı.`); }
         for (const p of this.players) Object.assign(p, { hole: [], bet: 0, contrib: 0, inHand: false, folded: false, allIn: false, lastAction: '', shown: false });
         return true;
       }

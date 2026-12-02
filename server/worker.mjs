@@ -2,7 +2,7 @@
 // Tek masa: oyun motoru burada çalışır, oyuncular WebSocket ile bağlanır.
 import { Game } from '../js/engine.js';
 
-const OFF_LIMIT = 120e3;            // 2 dk bağlanmayan oyuncu masadan kalkar
+const OFF_LIMIT = 15e3;             // 15 sn bağlanmayan oyuncu masadan kalkar (sayfa yenileme payı)
 const ORIGINS = ['https://durmusesad.github.io', 'http://localhost:8765'];
 
 export default {
@@ -132,7 +132,12 @@ export class PokerTable {
     const g = this.game, now = Date.now();
     let ch = false;
     try { ch = g.tick(now); } catch (e) { console.error('tick', e); }
-    for (const p of g.players) if (!p.connected && p.offAt && now - p.offAt > OFF_LIMIT && !p.leaving) { g.removePlayer(p.id); ch = true; }
+    for (const p of g.players) {
+      if (p.connected || !p.offAt || now - p.offAt <= OFF_LIMIT) continue;
+      // Takılı kalmış "kalkıyor" işaretli oyuncu: el oynanmıyorsa doğrudan kaldır
+      if (p.leaving) { if (!g.inBetting()) { g.s.seats[p.seat] = null; g.log(`${p.name} masadan kalktı.`); ch = true; } }
+      else { g.removePlayer(p.id); ch = true; }
+    }
     // Masada kimse kalmadıysa yeni masa
     if (!g.players.length && g.s.handNo) { this.game = new Game(); this.game.s.started = true; ch = true; }
     if (ch) this.broadcast();
