@@ -1,7 +1,7 @@
 // Texas Hold'em oyun motoru — sadece masayı açan (ev sahibi) tarayıcıda çalışır.
 export const RANKS = '23456789TJQKA';
 const SUITS = 'shdc';
-export const MAX_SEATS = 9;
+export const MAX_SEATS = 5;
 const HAND_NAMES = ['Yüksek Kart', 'Bir Çift', 'İki Çift', 'Üçlü', 'Kent', 'Renk', 'Full House', 'Kare', 'Sıralı Renk'];
 const BETTING = ['preflop', 'flop', 'turn', 'river'];
 
@@ -73,7 +73,7 @@ export class Game {
     this.s = saved || {
       settings: { startChips: 1000, sb: 10, bb: 20, turnSec: 30 },
       seats: Array(MAX_SEATS).fill(null),
-      hostId: null, started: false, button: -1, phase: 'waiting',
+      hostId: null, started: true, button: -1, phase: 'waiting',
       board: [], deck: [], currentBet: 0, minRaise: 0, toAct: -1,
       handNo: 0, log: [], result: null, turnDeadline: 0, nextHandAt: 0,
     };

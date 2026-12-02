@@ -1,22 +1,23 @@
-import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=8';
+import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=9';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const TABLE = 'tekmasa';           // herkes aynı masaya oturur
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const OFF_LIMIT = 120e3;           // 2 dk bağlanmayan oyuncu masadan kalkar
 
-// Sekme başına kimlik: yenilemede aynı oyuncu kalır, iki sekme iki ayrı oyuncu olur.
-let token = sessionStorage.getItem('pk_token');
-if (!token) { token = crypto.randomUUID(); sessionStorage.setItem('pk_token', token); }
+// Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
+let token = localStorage.getItem('pk_token');
+if (!token) { token = crypto.randomUUID(); localStorage.setItem('pk_token', token); }
 
 let mode = null;        // 'host' | 'guest'
-let code = null;
 let peer = null;
-let game = null;        // sadece ev sahibinde
+let game = null;        // sadece krupiye tarayıcısında
 let hostId = null;
-const conns = new Map(); // ev sahibi: conn -> oyuncu id
-let hostConn = null;     // misafir: ev sahibine bağlantı
+const conns = new Map(); // krupiye: conn -> oyuncu id
+let hostConn = null;     // misafir: krupiyeye bağlantı
 let joined = false;
+let myName = '';
 let view = null, viewAt = 0;
 let lastActionKey = '';
 
@@ -31,95 +32,103 @@ function toast(msg, ms = 2600) {
 function banner(msg) { const b = $('#banner'); b.textContent = msg || ''; b.hidden = !msg; }
 function lobbyMsg(m) { $('#lobbyMsg').textContent = m || ''; }
 
-function genCode() {
-  const a = new Uint32Array(4); crypto.getRandomValues(a);
-  return [...a].map(x => CODE_CHARS[x % CODE_CHARS.length]).join('');
-}
 function getName() {
   const n = $('#nameIn').value.trim().slice(0, 16);
   if (!n) { lobbyMsg('Önce adını yaz.'); $('#nameIn').focus(); return null; }
   localStorage.setItem('pk_name', n);
   return n;
 }
-function setBusy(b) { for (const id of ['#createBtn', '#joinBtn', '#restoreBtn']) $(id).disabled = b; }
+function setBusy(b) { $('#enterBtn').disabled = b; }
 
-// ---------- Lobi ----------
+// ---------- Giriş ----------
 $('#nameIn').value = localStorage.getItem('pk_name') || '';
-const urlCode = new URLSearchParams(location.search).get('masa');
-if (urlCode) { $('#codeIn').value = urlCode.toUpperCase(); (($('#nameIn').value) ? $('#joinBtn') : $('#nameIn')).focus(); }
+if (location.search) history.replaceState(null, '', location.pathname);
+$('#enterBtn').onclick = () => { const n = getName(); if (n) { myName = n; setBusy(true); lobbyMsg('Masaya bağlanılıyor…'); enter(); } };
+$('#nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enterBtn').click(); });
 
-const saved = (() => { try { return JSON.parse(localStorage.getItem('pk_host') || 'null'); } catch { return null; } })();
-if (saved && Date.now() - saved.savedAt < 12 * 3600e3) {
-  $('#restoreBtn').hidden = false;
-  $('#restoreBtn').textContent = `Önceki masanı geri aç (${saved.code})`;
+function showGame() { $('#lobby').hidden = true; $('#game').hidden = false; }
+
+// Masa tek: krupiye yoksa krupiye ol, varsa ona bağlan.
+let enterTries = 0;
+function enter() {
+  if (peer && !peer.destroyed) peer.destroy();
+  mode = null; hostConn = null;
+  if (++enterTries > 8) { setBusy(false); lobbyMsg('Masaya bağlanılamadı. Sayfayı yenileyip tekrar dene.'); banner('Masaya bağlanılamadı. Sayfayı yenile.'); return; }
+  startHost();
+}
+const retryEnter = ms => setTimeout(enter, ms + Math.random() * 1500);
+
+// ---------- Krupiye (masayı ilk açanın tarayıcısı) ----------
+function loadSaved() {
+  try {
+    const sv = JSON.parse(localStorage.getItem('pk_table') || 'null');
+    return sv && Date.now() - sv.savedAt < 12 * 3600e3 && sv.hostId === token ? sv : null;
+  } catch { return null; }
 }
 
-$('#createBtn').onclick = () => { const n = getName(); if (n) startHost(genCode(), n, null); };
-$('#restoreBtn').onclick = () => { const n = getName(); if (n) startHost(saved.code, n, saved); };
-$('#joinBtn').onclick = () => {
-  const n = getName(); if (!n) return;
-  const c = $('#codeIn').value.trim().toUpperCase();
-  if (!/^[A-Z0-9]{4,6}$/.test(c)) { lobbyMsg('Geçerli bir masa kodu yaz.'); return; }
-  startGuest(c, n);
-};
-$('#codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#joinBtn').click(); });
-
-function showGame() {
-  $('#lobby').hidden = true; $('#game').hidden = false;
-  $('#codeLbl').textContent = code;
-  history.replaceState(null, '', `?masa=${code}`);
-}
-
-// ---------- Ev sahibi ----------
-function startHost(c, name, restore, attempt = 0) {
-  setBusy(true); lobbyMsg('Masa açılıyor…');
-  mode = 'host'; code = c;
-  if (!game) {
-    game = new Game(restore ? restore.state : null);
-    hostId = restore ? restore.hostId : token;
-    game.s.hostId = hostId;
-    for (const p of game.players) if (p.id !== hostId && !p.bot) p.connected = false;
-    game.addPlayer(hostId, name);
-  }
-  peer = new Peer(PREFIX + c.toLowerCase());
-  peer.on('open', () => {
-    setBusy(false); lobbyMsg('');
+function startHost() {
+  const p = new Peer(PREFIX + TABLE);
+  peer = p;
+  p.on('open', () => {
+    mode = 'host'; enterTries = 0;
+    if (!game) {
+      const sv = loadSaved();
+      game = new Game(sv ? sv.state : null);
+      hostId = token; game.s.hostId = hostId; game.s.started = true;
+      const now = Date.now();
+      for (const q of game.players) {
+        if (q.bot) game.removePlayer(q.id);
+        else if (q.id !== hostId) { q.connected = false; q.offAt = now; }
+      }
+      game.addPlayer(hostId, myName);
+    }
+    setBusy(false); lobbyMsg(''); banner('');
     showGame(); broadcast();
-    if (!hostTimer) hostTimer = setInterval(() => { if (game.tick(Date.now())) broadcast(); }, 400);
+    if (!hostTimer) hostTimer = setInterval(hostTick, 400);
   });
-  peer.on('connection', conn => {
+  p.on('connection', conn => {
     conn.on('data', m => onHostMsg(conn, m));
     conn.on('close', () => onConnClose(conn));
     conn.on('error', () => onConnClose(conn));
   });
-  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1500); });
-  peer.on('error', e => {
-    if (e.type === 'unavailable-id') {
-      peer.destroy();
-      if (restore && attempt < 6) { lobbyMsg('Eski bağlantı kapanması bekleniyor…'); setTimeout(() => startHost(c, name, restore, attempt + 1), 5000); }
-      else if (restore) { setBusy(false); lobbyMsg('Bu kod hâlâ kullanımda. Biraz sonra tekrar dene.'); }
-      else startHost(genCode(), name, null);
-    } else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) {
-      if ($('#game').hidden) { setBusy(false); lobbyMsg('Sunucuya bağlanılamadı. İnternetini kontrol et.'); }
+  p.on('disconnected', () => { if (!p.destroyed && mode === 'host') setTimeout(() => p.reconnect(), 1500); });
+  p.on('error', e => {
+    if (peer !== p) return;
+    if (e.type === 'unavailable-id' && !mode) { p.destroy(); startGuest(); }
+    else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) {
+      if (!mode) { p.destroy(); retryEnter(2500); lobbyMsg('Sunucuya ulaşılamadı, tekrar deneniyor…'); }
       else banner('Bağlantı sorunu, yeniden deneniyor…');
-    } else if (e.type !== 'peer-unavailable') toast('Hata: ' + e.type);
+    }
   });
 }
 let hostTimer = null;
 
+function hostTick() {
+  if (mode !== 'host') return;
+  const now = Date.now();
+  let ch = game.tick(now);
+  for (const q of game.players) if (!q.connected && q.id !== hostId && q.offAt && now - q.offAt > OFF_LIMIT && !q.leaving) { game.removePlayer(q.id); ch = true; }
+  if (ch) broadcast();
+}
+
 function onConnClose(conn) {
   const id = conns.get(conn);
   if (!conns.delete(conn) || !id) return;
-  if (![...conns.values()].includes(id)) { game.setConnected(id, false); broadcast(); }
+  if (![...conns.values()].includes(id)) {
+    game.setConnected(id, false);
+    const q = game.find(id); if (q) q.offAt = Date.now();
+    broadcast();
+  }
 }
 
 function onHostMsg(conn, m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'join') {
     const id = String(m.id || '').slice(0, 64);
-    if (!id || id === hostId) { conn.send({ t: 'err', msg: 'Geçersiz oyuncu.' }); return; }
+    if (!id || id === hostId) { conn.send({ t: 'err', msg: 'Bu tarayıcı zaten masada.' }); return; }
     const p = game.addPlayer(id, String(m.name || '').trim().slice(0, 16) || 'Oyuncu');
     if (!p) { conn.send({ t: 'full' }); return; }
+    p.offAt = 0;
     for (const [c, i] of conns) if (i === id && c !== conn) { conns.delete(c); c.close(); }
     conns.set(conn, id);
     broadcast();
@@ -131,6 +140,7 @@ function onHostMsg(conn, m) {
 
 function command(id, m) {
   if (mode === 'guest') { if (hostConn && hostConn.open) hostConn.send(m); return; }
+  if (mode !== 'host') return;
   let err = null;
   const isHost = id === hostId;
   switch (m.t) {
@@ -138,9 +148,7 @@ function command(id, m) {
     case 'rebuy': err = game.rebuy(id); break;
     case 'sit': game.setSitOut(id, m.out); break;
     case 'leave': game.removePlayer(id); break;
-    case 'start': if (isHost) { game.s.started = true; if (!game.inBetting()) game.startHand() || (err = 'En az 2 oyuncu gerekli.'); } break;
     case 'chat': err = game.addChat(id, m.text); break;
-    case 'addbot': if (isHost && !game.addBot()) err = 'Masa dolu.'; break;
     case 'settings': if (isHost) game.updateSettings(m.v || {}); break;
     case 'kick': if (isHost) { const p = game.s.seats[m.seat]; if (p && p.id !== hostId) { game.removePlayer(p.id); for (const [c, i] of conns) if (i === p.id) { c.send({ t: 'kicked' }); conns.delete(c); setTimeout(() => c.close(), 300); } } } break;
     default: return;
@@ -158,44 +166,46 @@ function broadcast() {
   for (const [c, id] of conns) if (c.open) c.send({ t: 'state', v: game.view(id) });
   view = game.view(hostId); viewAt = Date.now();
   render();
-  try { localStorage.setItem('pk_host', JSON.stringify({ code, hostId, state: game.s, savedAt: Date.now() })); } catch { }
+  try { localStorage.setItem('pk_table', JSON.stringify({ hostId, state: game.s, savedAt: Date.now() })); } catch { }
 }
 
 // ---------- Misafir ----------
-function startGuest(c, name) {
-  setBusy(true); lobbyMsg('Masaya bağlanılıyor…');
-  mode = 'guest'; code = c;
-  peer = new Peer();
-  peer.on('open', () => connectHost(name));
-  peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1500); });
-  peer.on('error', e => {
+function startGuest() {
+  const p = new Peer();
+  peer = p;
+  mode = 'guest';
+  p.on('open', () => connectHost(p));
+  p.on('disconnected', () => { if (!p.destroyed) setTimeout(() => p.reconnect(), 1500); });
+  p.on('error', e => {
+    if (peer !== p) return;
     if (e.type === 'peer-unavailable') {
-      if (!joined) { setBusy(false); lobbyMsg(`${c} kodlu masa bulunamadı. Kodu kontrol et; masa sahibinin sayfası açık olmalı.`); peer.destroy(); }
-      else { banner('Masa sahibine ulaşılamıyor, yeniden deneniyor…'); setTimeout(() => connectHost(name), 4000); }
-    } else if (!joined && ['network', 'server-error', 'socket-error'].includes(e.type)) {
-      setBusy(false); lobbyMsg('Sunucuya bağlanılamadı. İnternetini kontrol et.');
+      // Krupiye gitmiş: masayı biz devralmayı deneriz (ilk gelen krupiye olur)
+      if (joined) banner('Masayı açan ayrıldı, masa yeniden kuruluyor…');
+      p.destroy(); retryEnter(1500);
+    } else if (['network', 'server-error', 'socket-error'].includes(e.type) && !joined) {
+      p.destroy(); retryEnter(2500); lobbyMsg('Sunucuya ulaşılamadı, tekrar deneniyor…');
     }
   });
 }
 
-function connectHost(name) {
-  if (peer.destroyed) return;
-  const conn = peer.connect(PREFIX + code.toLowerCase(), { reliable: true });
+function connectHost(p) {
+  if (p.destroyed || peer !== p) return;
+  const conn = p.connect(PREFIX + TABLE, { reliable: true });
   hostConn = conn;
-  const failT = setTimeout(() => { if (!conn.open && !joined) { setBusy(false); lobbyMsg('Bağlantı kurulamadı. Tekrar dene.'); } }, 15000);
-  conn.on('open', () => { clearTimeout(failT); conn.send({ t: 'join', id: token, name }); });
+  const failT = setTimeout(() => { if (!conn.open && peer === p) { p.destroy(); retryEnter(1000); } }, 12000);
+  conn.on('open', () => { clearTimeout(failT); conn.send({ t: 'join', id: token, name: myName }); });
   conn.on('data', m => {
     if (m.t === 'state') {
       if (!joined) { joined = true; setBusy(false); lobbyMsg(''); showGame(); }
-      banner(''); view = m.v; viewAt = Date.now(); render();
+      enterTries = 0; banner(''); view = m.v; viewAt = Date.now(); render();
     } else if (m.t === 'err') toast(m.msg);
-    else if (m.t === 'full') { setBusy(false); lobbyMsg('Masa dolu (9 kişi).'); peer.destroy(); }
-    else if (m.t === 'kicked') { peer.destroy(); toast('Masadan çıkarıldın.', 5000); setTimeout(() => location.href = location.pathname, 1500); }
+    else if (m.t === 'full') { p.destroy(); setBusy(false); lobbyMsg('Masa dolu (en fazla 5 kişi).'); if (joined) location.reload(); }
+    else if (m.t === 'kicked') { p.destroy(); toast('Masadan çıkarıldın.', 5000); setTimeout(() => location.reload(), 1500); }
   });
   conn.on('close', () => {
-    if (hostConn !== conn || peer.destroyed || !joined) return;
+    if (hostConn !== conn || p.destroyed || peer !== p) return;
     banner('Bağlantı koptu, yeniden bağlanılıyor…');
-    setTimeout(() => connectHost(name), 2500);
+    p.destroy(); retryEnter(1500);
   });
 }
 
@@ -247,7 +257,7 @@ function applyAnims() {
 
 // Koltuklar masanın kenarında: yarış pisti biçimine yakın süperelips
 const se = (c, p = 0.62) => Math.sign(c) * Math.abs(c) ** p;
-const avatarColor = s => `hsl(${[...s].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 360} 45% 38%)`;
+const avatarColor = s => `hsl(${[...s].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 360} 50% 40%)`;
 
 function winCards() {
   const set = new Set();
@@ -282,7 +292,7 @@ function render() {
   if (v.phase === 'handover' && v.result) {
     res = v.result.winners.map(w => `<div><b>${esc(w.name)}</b> ${fmt(w.amount)} kazandı${w.hand ? ` · ${esc(w.hand)}` : ''}</div>`).join('');
   } else if (v.phase === 'waiting') {
-    res = `<div class="muted">${v.started ? 'En az 2 oyuncu bekleniyor…' : 'Oyun henüz başlamadı'}</div>`;
+    res = `<div class="muted">En az 2 oyuncu bekleniyor…</div>`;
   }
   $('#result').innerHTML = res;
 
@@ -318,9 +328,9 @@ function render() {
         ${said ? `<div class="bubble" style="animation-delay:${-(Date.now() - said.at)}ms">${esc(said.text)}</div>` : ''}
         <div class="hole">${cards}</div>
         <div class="plate">
-          <div class="av" style="background:${avatarColor(p.name)}">${p.isBot ? '🤖' : esc([...p.name][0].toUpperCase())}</div>
+          <div class="av" style="background:${avatarColor(p.name)}">${esc([...p.name][0].toUpperCase())}</div>
           <div class="info2">
-            <div class="nm">${p.isHost ? '<span title="Masa sahibi">★</span> ' : ''}${esc(p.name)}</div>
+            <div class="nm">${esc(p.name)}</div>
             <div class="ch">${fmt(p.chips)}</div>
           </div>
           ${status ? `<div class="st">${status}</div>` : ''}
@@ -336,7 +346,6 @@ function render() {
 
   // Üst bar
   $('#settingsBtn').hidden = !(v.me && v.me.isHost);
-  $('#botBtn').hidden = !(v.me && v.me.isHost) || v.seats.every(Boolean);
   $('#sitBtn').hidden = !v.me;
   if (v.me) $('#sitBtn').textContent = v.me.sitOut ? 'Oyuna dön' : 'Mola ver';
 
@@ -530,11 +539,7 @@ function renderActions() {
 
   let info = '';
   if (v.phase === 'waiting') {
-    if (v.me.isHost && !v.started) {
-      info = v.canStart
-        ? '<button class="btn primary big" id="startBtn">Oyunu başlat</button>'
-        : '<div class="info">Arkadaşlarına davet linkini gönder ya da bota karşı oyna. En az 2 oyuncu gerekli.</div><button class="btn primary big" id="botStartBtn">🤖 Bot ekle</button>';
-    } else info = `<div class="info">${v.started ? 'Oyuncu bekleniyor…' : 'Masa sahibinin oyunu başlatması bekleniyor…'}</div>`;
+    info = '<div class="info">Arkadaşların bekleniyor… En az 2 kişi olunca el kendiliğinden başlar.</div>';
   } else if (v.phase === 'handover') {
     info = '<div class="info" id="nextIn"></div>';
   } else {
@@ -544,8 +549,6 @@ function renderActions() {
   const rebuy = me.chips === 0 && !(me.inHand && !me.folded && v.phase !== 'handover' && v.phase !== 'waiting')
     ? '<button class="btn primary" id="rebuyBtn">Yeniden fiş al</button>' : '';
   box.innerHTML = (hint ? `<div class="act-l">${hint}</div>` : '') + `<div class="act-r">${info}${rebuy}</div>`;
-  $('#startBtn')?.addEventListener('click', () => send({ t: 'start' }));
-  $('#botStartBtn')?.addEventListener('click', () => send({ t: 'addbot' }));
   $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
   bindHelp();
 }
@@ -580,7 +583,7 @@ function renderChat() {
     chatShown = last;
     const box = $('#chatList');
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    box.innerHTML = list.length ? list.map(m => `<div class="cm${view.me && m.seat === view.me.seat && !m.bot ? ' mine' : ''}"><b style="color:${avatarColor(m.name).replace('38%', '68%')}">${m.bot ? '🤖 ' : ''}${esc(m.name)}</b> ${esc(m.text)}</div>`).join('')
+    box.innerHTML = list.length ? list.map(m => `<div class="cm${view.me && m.seat === view.me.seat && !m.bot ? ' mine' : ''}"><b style="color:${avatarColor(m.name).replace("40%)", "68%)")}">${esc(m.name)}</b> ${esc(m.text)}</div>`).join('')
       : '<div class="cm muted">Henüz mesaj yok. Selam ver! 👋</div>';
     if (atBottom || chatOpen()) box.scrollTop = box.scrollHeight;
   }
@@ -618,12 +621,6 @@ function tickTimer() {
 setInterval(tickTimer, 200);
 
 // ---------- Üst bar düğmeleri ----------
-$('#copyBtn').onclick = async () => {
-  const link = `${location.origin}${location.pathname}?masa=${code}`;
-  try { await navigator.clipboard.writeText(link); toast('Davet linki kopyalandı'); }
-  catch { prompt('Davet linki:', link); }
-};
-$('#botBtn').onclick = () => send({ t: 'addbot' });
 $('#sitBtn').onclick = () => send({ t: 'sit', out: !view.me.sitOut });
 
 const dlg = $('#settingsDlg');

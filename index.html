@@ -6,35 +6,29 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
 <main id="lobby" class="screen">
+  <div class="floaters" aria-hidden="true"><i>♠</i><i>♥</i><i>♣</i><i>♦</i><i>♥</i><i>♠</i><i>♦</i><i>♣</i></div>
   <div class="lobby-card">
-    <h1><span class="suit">♠</span> Poker Masası</h1>
-    <p class="sub">Arkadaşlarınla Texas Hold'em. Kayıt yok, gerçek para yok.</p>
+    <div class="logo-chip"><span>♠</span></div>
+    <h1>POKER <em>MASASI</em></h1>
+    <p class="sub">Texas Hold'em · tek masa · en fazla 5 kişi</p>
     <label>Adın
       <input id="nameIn" maxlength="16" autocomplete="nickname" placeholder="ör. Esad">
     </label>
-    <button id="createBtn" class="btn primary">Yeni masa aç</button>
-    <div class="or"><span>ya da</span></div>
-    <label>Masa kodu
-      <input id="codeIn" maxlength="6" placeholder="ör. K7QX" autocapitalize="characters">
-    </label>
-    <button id="joinBtn" class="btn">Masaya katıl</button>
-    <button id="restoreBtn" class="btn ghost" hidden></button>
+    <button id="enterBtn" class="btn primary big">Masaya otur</button>
     <p id="lobbyMsg" class="msg" role="status"></p>
   </div>
-  <p class="foot">Masayı açan kişinin tarayıcısı krupiyedir; o sekme kapanırsa masa durur.</p>
+  <p class="foot">Sanal fiş, gerçek para yok. Masaya ilk oturanın tarayıcısı krupiyelik yapar.</p>
 </main>
 
 <main id="game" class="screen" hidden>
   <header class="topbar">
-    <div class="code">Masa <b id="codeLbl"></b></div>
-    <button id="copyBtn" class="btn small">Davet linkini kopyala</button>
+    <div class="brand">♠ POKER <em>MASASI</em></div>
     <div class="spacer"></div>
-    <button id="botBtn" class="btn small" hidden>🤖 Bot ekle</button>
     <button id="settingsBtn" class="btn small" hidden>Masa ayarları</button>
     <button id="sitBtn" class="btn small"></button>
   </header>
@@ -110,6 +104,6 @@
 </dialog>
 
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=8"></script>
+<script type="module" src="js/app.js?v=9"></script>
 </body>
 </html>
