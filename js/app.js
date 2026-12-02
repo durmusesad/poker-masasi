@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=20';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=21';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 20;   // sunucudaki VERSION ile aynı olmalı
+const VER = 21;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -65,7 +65,7 @@ $('#enterBtn').onclick = () => {
 };
 $('#nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enterBtn').click(); });
 
-function showGame() { $('#lobby').hidden = true; $('#game').hidden = false; }
+function showGame() { $('#lobby').hidden = true; $('#game').hidden = false; fitTable(); }
 
 // ---------- Sunucu bağlantısı ----------
 function connect() {
@@ -270,7 +270,7 @@ function render() {
   const html = [];
   // 5 sabit koltuk; oturuyorsam benimki hep altta, saat yönünde diğerleri
   const N = v.maxSeats || MAX_SEATS;
-  const seatAng = k => Math.PI / 2 + ((k - mySeat + N) % N) * 2 * Math.PI / N;
+  const seatAng = k => Math.PI / 2 + k * 2 * Math.PI / N;   // koltuklar sabit: herkes oturduğu yerde oynar
   const occ = v.seats.filter(Boolean);
   renderChairs(N, seatAng);
   for (let k = 0; k < N; k++) if (!v.seats[k]) {
@@ -782,6 +782,25 @@ $('#chatForm').onsubmit = e => {
   send({ t: 'chat', text: t }); $('#chatIn').value = '';
 };
 document.querySelectorAll('[data-say]').forEach(b => b.onclick = () => send({ t: 'chat', text: b.dataset.say }));
+
+// ---------- Ekrana sığdırma: sayfa kaymaz, masa kalan alana sığar ----------
+function fitTable() {
+  const wrap = $('.table-wrap'), t = $('#table');
+  if (!wrap || $('#game').hidden) return;
+  const phone = innerWidth <= 640;
+  const A = phone ? 1 / 1.15 : 2;                       // masa en/boy oranı
+  const px = phone ? 0.05 : 0.09, pt = phone ? 0.2 : 0.13, pb = phone ? 0.2 : 0.11;  // koltuk/oyuncu payları
+  const r = wrap.getBoundingClientRect();
+  const W = Math.max(200, Math.min(r.width / (1 + 2 * px), r.height / (1 / A + pt + pb)));
+  t.style.width = W + 'px';
+  t.style.marginTop = W * pt + 'px';
+  t.style.marginBottom = W * pb + 'px';
+}
+addEventListener('resize', () => { fitTable(); chairsKey = ''; if (view) render(); });
+// Çift dokunuşla/iki parmakla yakınlaştırma olmasın (iOS)
+for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 320 && !e.target.closest('input')) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
 
 function tickTimer() {
   if (!view) return;
