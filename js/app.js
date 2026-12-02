@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=21';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=22';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 21;   // sunucudaki VERSION ile aynı olmalı
+const VER = 22;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -135,13 +135,14 @@ function breakdown(n, caps = null) {
   return cnt;
 }
 const chipI = c => `<i style="--c:${c}"></i>`;
-function chipsHTML(n, maxStacks = 4, per = 7) {
-  const cnt = breakdown(n), stacks = [];
-  for (const [d, c] of DENOMS) {
-    let k = cnt[d];
-    while (k > 0 && stacks.length < maxStacks) { const t = Math.min(k, per); stacks.push(Array(t).fill(c)); k -= t; }
-  }
-  return `<div class="chips">${stacks.map(s => `<div class="stack">${s.map(chipI).join('')}</div>`).join('')}</div>`;
+// Masadaki bahis/pot: üstten görünen, hafif dağınık düz çipler (en fazla max tane)
+function chipsHTML(n, max = 6) {
+  const cnt = breakdown(n), list = [];
+  for (const [d, c] of DENOMS) for (let k = 0; k < cnt[d] && list.length < max; k++) list.push(c);
+  // Sabit "rastgele" dağılım: aynı miktar hep aynı görünsün
+  let seed = n % 9973;
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  return `<div class="flat">${list.map((c, i) => `<i style="--c:${c};--x:${(rnd() - .5) * 10 + i * 9}px;--y:${(rnd() - .5) * 8}px;--r:${rnd() * 360}deg"></i>`).join('')}</div>`;
 }
 // Oyuncunun kendi çipleri: her değer ayrı kule, altında adet
 // Oyuncunun kendi çipleri: her değerden tek çip (üstten), köşesinde adet
@@ -232,6 +233,30 @@ function renderChairs(N, seatAng) {
   $('#chairsFront').innerHTML = front.join('');
 }
 
+// Tur bitince oyuncuların önündeki bahisler ortadaki pota kayarak toplanır
+let lastStreet = '';
+function gatherSnapshot() {
+  return [...document.querySelectorAll('#seats .bet:not(.won)')].map(el => ({ html: el.innerHTML, r: el.getBoundingClientRect() }));
+}
+function gatherAnim(before, v) {
+  const street = v.handNo + ':' + v.board.length + ':' + v.phase;
+  const prev = lastStreet; lastStreet = street;
+  const sameHand = prev.split(':')[0] === String(v.handNo);
+  const betsGone = !document.querySelector('#seats .bet:not(.won)');
+  if (!before.length || !sameHand || prev === street || !betsGone) return;
+  const pot = $('#potChips').getBoundingClientRect();
+  const tx = pot.left + pot.width / 2, ty = pot.top + pot.height / 2;
+  for (const b of before) {
+    const g = document.createElement('div');
+    g.className = 'bet ghost'; g.innerHTML = b.html;
+    Object.assign(g.style, { position: 'fixed', left: b.r.left + b.r.width / 2 + 'px', top: b.r.top + b.r.height / 2 + 'px', zIndex: 20 });
+    document.body.append(g);
+    const dx = tx - (b.r.left + b.r.width / 2), dy = ty - (b.r.top + b.r.height / 2);
+    g.animate([{ transform: 'translate(-50%,-50%)' }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.85)`, opacity: .3 }],
+      { duration: 650, easing: 'cubic-bezier(.4,.1,.3,1)' }).onfinish = () => g.remove();
+  }
+}
+
 function render() {
   if (!view) return;
   const v = view;
@@ -253,7 +278,7 @@ function render() {
   $('#deck').hidden = v.phase === 'waiting';
   const betsOnTable = v.seats.reduce((a, p) => a + (p ? p.bet : 0), 0);
   const showPot = v.pot > 0 && v.phase !== 'handover';
-  $('#potChips').innerHTML = showPot ? chipsHTML(v.pot, 6) : '';
+  $('#potChips').innerHTML = showPot ? chipsHTML(v.pot, 8) : '';
   $('#pot').innerHTML = v.pot + betsOnTable > 0 && v.phase !== 'handover' ? `Pot <b>${fmt(v.pot + betsOnTable)}</b>` : '';
   let res = '';
   if (v.phase === 'handover' && v.result) {
@@ -317,10 +342,12 @@ function render() {
         </div>
       </div>
       ${v.button === p.seat && v.phase !== 'waiting' ? `<div class="dealer" style="left:${dx}%;top:${dy}%" data-k="dl${H}" data-anim="pop" data-dur="400">D</div>` : ''}
-      ${p.bet > 0 ? `<div class="bet" style="left:${bx}%;top:${by}%" data-k="b${H}${v.phase}${p.seat}-${p.bet}" data-from="${p.seat}" data-anim="slide" data-dur="380">${chipsHTML(p.bet, 3, 6)}<span>${fmt(p.bet)}</span></div>` : ''}
-      ${won ? `<div class="bet won" style="left:${bx}%;top:${by}%" data-k="w${H}-${p.seat}" data-from="pot" data-anim="slide" data-d="350" data-dur="700">${chipsHTML(won, 4, 7)}<span>+${fmt(won)}</span></div>` : ''}`);
+      ${p.bet > 0 ? `<div class="bet" style="left:${bx}%;top:${by}%" data-k="b${H}${v.phase}${p.seat}-${p.bet}" data-from="${p.seat}" data-anim="slide" data-dur="380">${chipsHTML(p.bet, 5)}<span>${fmt(p.bet)}</span></div>` : ''}
+      ${won ? `<div class="bet won" style="left:${bx}%;top:${by}%" data-k="w${H}-${p.seat}" data-from="pot" data-anim="slide" data-d="350" data-dur="700">${chipsHTML(won, 7)}<span>+${fmt(won)}</span></div>` : ''}`);
   }
+  const before = gatherSnapshot();
   $('#seats').innerHTML = html.join('');
+  gatherAnim(before, v);
   applyAnims();
 
   // Üst bar
@@ -426,7 +453,8 @@ function hintHTML(v, me, L) {
   const pct = Math.round(eq * 100);
   const col = eq >= 0.6 ? '#3fbf7f' : eq >= 1 / (opp + 1) ? '#e7c15a' : '#d65a5a';
   let tip = '';
-  if (L) {
+  if (L && L.mustOpen) tip = '💡 Bu elin ilk bahsini sen açıyorsun.';
+  else if (L) {
     const pot = v.pot + v.seats.reduce((s, p) => s + (p ? p.bet : 0), 0);
     if (L.toCall > 0) {
       const need = L.toCall / (pot + L.toCall);
@@ -444,8 +472,8 @@ function hintHTML(v, me, L) {
   return { html, cards: a.cards };
 }
 
-// ---------- Hamle alanı: çiplerle arttırma ----------
-let extra = 0, extraHist = [];
+// ---------- Hamle alanı: bahis sadece çip sürükleyerek ----------
+let thrownSum = 0;   // bu hamlede masaya atılan çiplerin toplamı
 const chipColor = val => (DENOMS.find(([d]) => val >= d) || DENOMS[DENOMS.length - 1])[1];
 
 function renderActions() {
@@ -456,7 +484,7 @@ function renderActions() {
   const key = JSON.stringify([v.seats.map(p => p && [p.ready, p.connected, p.sitOut]), v.me && v.me.seat, v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.bet, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length]);
   if (key === lastActionKey) return;
   lastActionKey = key;
-  extra = 0; extraHist = [];
+  thrownSum = 0;
   clearThrown();
 
   if (!v.me) {
@@ -473,62 +501,55 @@ function renderActions() {
     </div>`;
 
   if (L) {
-    const pot = v.pot + v.seats.reduce((a, p) => a + (p ? p.bet : 0), 0);
-    const room = L.maxTo - L.minTo;
-    const rack = DENOMS.map(([d]) => d).reverse().filter(x => x <= room);
-    const presets = [];
-    const half = v.currentBet + Math.floor((pot + L.toCall) / 2), full = v.currentBet + pot + L.toCall;
-    if (half > L.minTo && half < L.maxTo) presets.push(['½ Pot', half]);
-    if (full > L.minTo && full < L.maxTo) presets.push(['Pot', full]);
+    // Masaya atılan çipler (thrownSum) bu hamlede koyacağın miktardır. Düğme ancak yeterli çip atılınca açılır.
     box.innerHTML = `
       <div class="act-l">${mine}${hint}</div>
       <div class="act-r">
-      <div class="row main">
-        <button class="btn fold" data-a="fold">Pas<small>elini bırak</small></button>
-        ${L.canCheck ? '<button class="btn check" data-a="check">Kontrol<small>bedava devam</small></button>'
-                     : `<button class="btn call" data-a="call">${L.toCall >= me.chips ? 'All-in' : 'Gör'} ${fmt(L.toCall)}<small>bahsi eşitle</small></button>`}
-        ${L.canRaise ? `<button class="btn raise" data-a="raise" id="raiseBtn"></button>` : ''}
-      </div>
-      ${L.canRaise ? `
-      <div class="raisebox">
-        <div class="pile" id="pile"></div>
-        <div class="rack">
-          ${rack.map(x => `<button class="pchip" data-chip="${x}" style="--c:${chipColor(x)}" title="+${fmt(x)}"><span>${chipLabel(x)}</span></button>`).join('')}
-          <button class="pchip allin" data-to="${L.maxTo}" title="Tüm fişlerin"><span>ALL<br>IN</span></button>
+        <div class="bet-guide" id="betGuide"></div>
+        <div class="row main">
+          <button class="btn fold" data-a="fold">Pas<small>elini bırak</small></button>
+          <button class="btn check" data-a="check" id="checkBtn">Kontrol<small>bahis yok, geç</small></button>
+          <button class="btn raise" id="raiseBtn" disabled></button>
+          <button class="btn undo" id="undoChip" disabled title="Son atılan çipi geri al">↶<small>geri al</small></button>
         </div>
-        <div class="rack-hint">Çipleri tutup masaya sürükle ya da fırlat · tıklarsan da eklenir</div>
-        <div class="rack-x">
-          ${presets.map(([n, a]) => `<button class="btn small" data-to="${a}">${n}</button>`).join('')}
-          <button class="btn small ghost" id="undoChip">↶ Geri al</button>
-          <button class="btn small ghost" id="clearChip">Sıfırla</button>
-        </div>
-      </div>` : ''}
       </div>`;
-    const raiseTo = () => Math.min(L.maxTo, L.minTo + extra);
+    const mineAll = me.chips;
+    // Atılan miktara göre ne yapılacağı
+    const decide = () => {
+      const T = thrownSum, to = L.myBet + T;
+      if (T === 0) return { ok: false, label: L.mustOpen ? 'Bahis aç' : L.toCall > 0 ? `Gör ${fmt(L.toCall)}` : 'Bahis yap', sub: 'önce çip at' };
+      if (T >= mineAll) return { ok: true, a: to <= v.currentBet ? 'call' : 'raise', to, label: `All-in ${fmt(T)}`, sub: 'tüm fişlerin' };
+      if (to < v.currentBet) return { ok: false, label: `Gör ${fmt(L.toCall)}`, sub: `${fmt(L.toCall - T)} daha at` };
+      if (to === v.currentBet) return { ok: true, a: 'call', label: `Gör ${fmt(T)}`, sub: 'bahsi eşitle' };
+      if (!L.canRaise) return { ok: false, label: 'Arttıramazsın', sub: `fazlasını geri al` };
+      if (to < L.minTo) return { ok: false, label: v.currentBet ? 'Arttır' : 'Bahis', sub: `en az ${fmt(L.minTo - L.myBet)} olmalı` };
+      return { ok: true, a: 'raise', to, label: `${v.currentBet ? 'Arttır' : 'Bahis'} ${fmt(T)}`, sub: v.currentBet ? `toplam ${fmt(to)}` : 'bahsi koy' };
+    };
     const upd = () => {
-      const b = $('#raiseBtn'); if (!b) return;
-      const to = raiseTo();
-      b.innerHTML = to >= L.maxTo ? `All-in ${fmt(L.maxTo)}<small>tüm fişlerin</small>` : `${L.isBet ? 'Bahis' : 'Arttır'} ${fmt(to)}<small>${extra ? 'çiplerle seçtin' : 'en az bu kadar'}</small>`;
-      $('#pile').innerHTML = `${chipsHTML(to - L.myBet, 6, 8)}<div class="pile-l">${L.isBet ? 'Bahsin' : 'Arttırman'}: <b>${fmt(to)}</b></div>`;
-      $('#undoChip').disabled = !extraHist.length; $('#clearChip').disabled = !extra;
+      const d = decide(), b = $('#raiseBtn');
+      b.disabled = !d.ok; b.classList.toggle('ready', d.ok);
+      b.innerHTML = `${d.label}<small>${d.sub}</small>`;
+      $('#checkBtn').disabled = !L.canCheck || thrownSum > 0;
+      $('#undoChip').disabled = !thrownSum;
+      $('#betGuide').innerHTML = L.mustOpen ? `İlk bahsi sen açıyorsun: <b>çipleri masaya sürükle</b>`
+        : L.toCall > 0 ? `Oynamak için en az <b>${fmt(L.toCall)}</b> at · attığın: <b>${fmt(thrownSum)}</b>`
+        : `Bahis yapmak için çip sürükle ya da <b>kontrol</b> et · attığın: <b>${fmt(thrownSum)}</b>`;
       refreshMine();
     };
     upd();
-    box.querySelectorAll('[data-a]').forEach(b => b.onclick = () => send({ t: 'act', a: b.dataset.a, amount: b.dataset.a === 'raise' ? raiseTo() : undefined }));
-    // Bahse ekle: chip = masaya atılmış fiziksel çip (geri alınca o da kalkar)
-    const add = (el, next, chip = null) => {
-      if (next === extra) return false;
-      extraHist.push({ v: extra, chip }); extra = next; if (el) flyChip(el); upd();
-      return true;
-    };
+    box.querySelector('[data-a="fold"]').onclick = () => send({ t: 'act', a: 'fold' });
+    $('#checkBtn').onclick = () => send({ t: 'act', a: 'check' });
+    $('#raiseBtn').onclick = () => { const d = decide(); if (d.ok) send({ t: 'act', a: d.a, amount: d.to }); };
+    const landed = [];
     throwCtx = {
-      room: () => room - extra,
-      land: ch => add(null, Math.min(room, extra + ch.val), ch),
+      room: () => mineAll - thrownSum,
+      land: ch => { thrownSum += ch.val; landed.push(ch); upd(); return true; },
     };
-    box.querySelectorAll('[data-chip], .col[data-den]').forEach(b => bindChipDrag(b, () => +(b.dataset.chip || b.dataset.den), v => add(b, Math.min(room, extra + v))));
-    box.querySelectorAll('[data-to]').forEach(b => b.onclick = () => add(b, Math.min(room, +b.dataset.to - L.minTo)));
-    $('#undoChip')?.addEventListener('click', () => { const h = extraHist.pop(); if (h) { extra = h.v; if (h.chip) dropThrown(h.chip); upd(); } });
-    $('#clearChip')?.addEventListener('click', () => { extraHist = []; extra = 0; clearThrown(); upd(); });
+    box.querySelectorAll('.tray .col[data-den]').forEach(c => bindChipDrag(c, () => +c.dataset.den, () => toast('Çipi tutup masaya sürükle')));
+    $('#undoChip').onclick = () => {
+      const ch = landed.pop(); if (!ch) return;
+      thrownSum -= ch.val; ch.counted = false; returnChip(ch); upd();
+    };
     bindHelp();
     return;
   }
@@ -713,7 +734,21 @@ function dropThrown(c, instant = false) {
   c.state = 'gone';
   c.el.animate([{ opacity: 1 }, { opacity: 0, transform: c.el.style.transform + ' scale(.5)' }], { duration: 250 }).onfinish = () => c.el.remove();
 }
-function clearThrown() { for (const c of thrown.slice()) dropThrown(c); throwCtx = null; }
+// Hamle gönderilince masadaki çipler önündeki bahis yığınına, tur bittiyse ortadaki pota uçar
+function clearThrown() {
+  const tb = $('#table').getBoundingClientRect();
+  const mine = view && view.me && document.querySelector(`#seats .bet[data-from="${view.me.seat}"]`);
+  const tgt = (mine || $('#potChips')).getBoundingClientRect();
+  const tx = tgt.left + tgt.width / 2 - tb.left, ty = tgt.top + tgt.height / 2 - tb.top;
+  for (const c of thrown.slice()) {
+    if (!c.counted || !c.el.animate) { dropThrown(c); continue; }
+    const i = thrown.indexOf(c); if (i >= 0) thrown.splice(i, 1);
+    c.state = 'gone';
+    c.el.animate([{ transform: c.el.style.transform }, { transform: `translate(${tx - c.R}px, ${ty - c.R}px) scale(.5)`, opacity: .2 }],
+      { duration: 550, easing: 'cubic-bezier(.4,.1,.3,1)' }).onfinish = () => c.el.remove();
+  }
+  throwCtx = null;
+}
 function bumpRail() {
   const r = $('#table .rail'); if (!r?.animate || bumpRail.t > performance.now() - 120) return;
   bumpRail.t = performance.now();
@@ -824,7 +859,7 @@ $('#seats').addEventListener('click', e => { const b = e.target.closest('[data-t
 const dlg = $('#settingsDlg');
 $('#settingsBtn').onclick = () => {
   const f = dlg.querySelector('form');
-  for (const k of ['startChips', 'sb', 'bb', 'turnSec']) f.elements[k].value = view.settings[k];
+  for (const k of ['startChips', 'turnSec']) f.elements[k].value = view.settings[k];
   $('#playerList').innerHTML = view.seats.filter(Boolean).map(p =>
     `<li><span>${esc(p.name)} · ${fmt(p.chips)}</span>${p.isMe ? '' : `<button type="button" class="btn small" data-kick="${p.seat}">Çıkar</button>`}</li>`).join('');
   $('#playerList').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => { send({ t: 'kick', seat: +b.dataset.kick }); b.closest('li').remove(); });
@@ -833,7 +868,7 @@ $('#settingsBtn').onclick = () => {
 dlg.addEventListener('close', () => {
   if (dlg.returnValue !== 'save') return;
   const f = dlg.querySelector('form');
-  send({ t: 'settings', v: Object.fromEntries(['startChips', 'sb', 'bb', 'turnSec'].map(k => [k, f.elements[k].value])) });
+  send({ t: 'settings', v: Object.fromEntries(['startChips', 'turnSec'].map(k => [k, f.elements[k].value])) });
   toast('Ayarlar kaydedildi');
 });
 

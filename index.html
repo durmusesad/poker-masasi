@@ -6,7 +6,7 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
 <main id="lobby" class="screen">
@@ -90,10 +90,8 @@
   <form method="dialog" class="settings">
     <h2>Masa ayarları</h2>
     <label>Başlangıç fişi <input name="startChips" type="number" min="1000" step="100"></label>
-    <label>Küçük kör <input name="sb" type="number" min="100" step="100"></label>
-    <label>Büyük kör <input name="bb" type="number" min="100" step="100"></label>
     <label>Hamle süresi (sn) <input name="turnSec" type="number" min="10" max="300"></label>
-    <p class="hint">Kör değişiklikleri bir sonraki elde geçerli olur.</p>
+    <p class="hint">Kör bahis yok: her elde krupiyenin solundaki oyuncu ilk bahsi açar. En küçük bahis 100.</p>
     <h3>Oyuncular</h3>
     <ul id="playerList"></ul>
     <div class="row">
@@ -105,6 +103,6 @@
 
 <button id="standBtn" class="btn stand-btn" hidden>⤴ Koltuktan kalk</button>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=21"></script>
+<script type="module" src="js/app.js?v=22"></script>
 </body>
 </html>

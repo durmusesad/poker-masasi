@@ -2,6 +2,7 @@
 export const RANKS = '23456789TJQKA';
 const SUITS = 'shdc';
 export const MAX_SEATS = 5;
+export const MIN_BET = 100;   // en küçük çip: en küçük bahis/arttırma
 const HAND_NAMES = ['Yüksek Kart', 'Bir Çift', 'İki Çift', 'Üçlü', 'Kent', 'Renk', 'Full House', 'Kare', 'Sıralı Renk'];
 const BETTING = ['preflop', 'flop', 'turn', 'river'];
 
@@ -193,21 +194,18 @@ export class Game {
     }
     const inH = p => p.inHand;
     s.button = this.nextSeat(s.button, inH);
-    let sb, bb;
-    if (elig.length === 2) { sb = s.button; bb = this.nextSeat(sb, inH); }
-    else { sb = this.nextSeat(s.button, inH); bb = this.nextSeat(sb, inH); }
+    // Kör bahis yok: krupiyenin solundaki (saat yönünde sıradaki) oyuncu açılış bahsini koyar
     const P = k => s.seats[k];
-    this.put(P(sb), s.settings.sb); P(sb).lastAction = `KK ${P(sb).bet}`;
-    this.put(P(bb), s.settings.bb); P(bb).lastAction = `BK ${P(bb).bet}`;
+    const first = this.nextSeat(s.button, inH);
     for (let r = 0; r < 2; r++) {
-      let k = sb;
-      do { P(k).hole.push(s.deck.pop()); k = this.nextSeat(k, inH); } while (k !== sb);
+      let k = first;
+      do { P(k).hole.push(s.deck.pop()); k = this.nextSeat(k, inH); } while (k !== first);
     }
-    s.currentBet = s.settings.bb;
-    s.minRaise = s.settings.bb;
+    s.currentBet = 0;
+    s.minRaise = MIN_BET;
     s.phase = 'preflop';
     this.log(`— El #${s.handNo} — Krupiye: ${s.seats[s.button].name}`);
-    s.toAct = bb;
+    s.toAct = s.button;
     this.advanceTurn();
     return true;
   }
@@ -239,7 +237,7 @@ export class Game {
     const s = this.s;
     for (const p of this.players) { p.bet = 0; p.acted = false; if (p.inHand && !p.folded && !p.allIn) p.lastAction = ''; }
     s.currentBet = 0;
-    s.minRaise = s.settings.bb;
+    s.minRaise = MIN_BET;
     const next = { preflop: 'flop', flop: 'turn', turn: 'river', river: 'showdown' }[s.phase];
     s.phase = next;
     if (next === 'showdown') return this.showdown();
@@ -261,6 +259,7 @@ export class Game {
       p.folded = true; p.lastAction = 'Pas';
     } else if (action === 'check') {
       if (toCall > 0) return 'Kontrol edemezsin, bahis var.';
+      if (this.mustOpen()) return 'Elin ilk bahsini sen açmalısın: çip at ya da pas de.';
       p.lastAction = 'Kontrol';
     } else if (action === 'call') {
       if (toCall <= 0) return 'Görülecek bahis yok.';
@@ -292,12 +291,15 @@ export class Game {
     return null;
   }
 
+  // İlk turda henüz bahis yoksa sıradaki kontrol edemez, bahis açmalı
+  mustOpen() { return this.s.phase === 'preflop' && this.s.currentBet === 0; }
+
   winUncontested(w) {
     const total = this.players.reduce((a, p) => a + p.contrib, 0);
     w.chips += total;
     this.s.result = { winners: [{ seat: w.seat, name: w.name, amount: total, hand: null, cards: [] }], showdown: false };
     this.log(`${w.name} ${total} kazandı.`);
-    this.botTalk(w, total >= this.s.settings.bb * 15);
+    this.botTalk(w, total >= MIN_BET * 30);
     this.finishHand(3000);
   }
 
@@ -341,7 +343,7 @@ export class Game {
       return { seat: +seat, name: p.name, amount, hand: ev[seat].name, cards: ev[seat].cards };
     });
     for (const p of live) p.lastAction = ev[p.seat].name;
-    for (const w of winners) { this.log(`${w.name} ${w.amount} kazandı (${w.hand}).`); this.botTalk(s.seats[w.seat], w.amount >= s.settings.bb * 15); }
+    for (const w of winners) { this.log(`${w.name} ${w.amount} kazandı (${w.hand}).`); this.botTalk(s.seats[w.seat], w.amount >= MIN_BET * 30); }
     s.result = { winners, showdown: true, hands: Object.fromEntries(live.map(p => [p.seat, ev[p.seat].name])) };
     this.finishHand(7000);
   }
@@ -379,8 +381,6 @@ export class Game {
     const num = (v, min, max, d) => { v = Math.floor(Number(v)); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d; };
     const r = v => Math.max(100, Math.round(v / 100) * 100);   // en küçük çip 100
     st.startChips = r(num(o.startChips, 1000, 1e8, st.startChips));
-    st.bb = r(num(o.bb, 100, 1e7, st.bb));
-    st.sb = r(num(o.sb, 100, st.bb, st.sb));
     st.turnSec = num(o.turnSec, 10, 300, st.turnSec);
   }
 
@@ -437,7 +437,7 @@ export class Game {
         const toCall = Math.min(s.currentBet - me.bet, me.chips);
         const maxTo = me.bet + me.chips;
         v.me.legal = {
-          toCall, canCheck: s.currentBet - me.bet <= 0,
+          toCall, canCheck: s.currentBet - me.bet <= 0 && !this.mustOpen(), mustOpen: this.mustOpen(),
           canRaise: !me.acted && maxTo > s.currentBet,
           minTo: Math.min(s.currentBet + s.minRaise, maxTo), maxTo,
           isBet: s.currentBet === 0, myBet: me.bet,
