@@ -26,6 +26,7 @@ export class PokerTable {
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get('s');
       this.game = new Game(s || null);
+      if (this.game.s.phase === 'waiting') { this.game.s.started = false; for (const p of this.game.players) p.ready = false; }
       // Sunucu yeniden başladıysa herkes bağlantısız sayılır, geri gelince devam eder
       const now = Date.now();
       for (const p of this.game.players) { p.connected = false; p.offAt = p.offAt || now; }
