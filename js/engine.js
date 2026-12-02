@@ -165,7 +165,7 @@ export class Game {
 
   setReady(id, v) {
     const p = this.find(id);
-    if (!p || this.s.started) return;
+    if (!p || this.s.phase !== 'waiting') return;
     p.ready = !!v;
   }
   // Oyun başlamadıysa: masadaki (bağlı, molada olmayan, fişi olan) herkes hazır ve en az 2 kişi
@@ -186,7 +186,7 @@ export class Game {
   startHand() {
     const s = this.s;
     const elig = this.eligible();
-    if (elig.length < 2) { s.phase = 'waiting'; s.started = false; for (const p of this.players) p.ready = false; return false; }
+    if (elig.length < 2) { s.phase = 'waiting'; return false; }
     s.handNo++; s.board = []; s.result = null; s.deck = newDeck();
     for (const p of this.players) {
       Object.assign(p, { hole: [], folded: false, allIn: false, bet: 0, contrib: 0, acted: false, inHand: elig.includes(p), lastAction: '', shown: false });
@@ -399,19 +399,14 @@ export class Game {
       p.lastAction += ' (süre)';
       return true;
     }
-    if ((s.phase === 'handover' && now > s.nextHandAt) || (s.phase === 'waiting' && (s.started ? this.canStart() : this.allReady()))) {
-      if (s.phase === 'waiting' && !s.started) { s.started = true; this.log('Herkes hazır, oyun başlıyor!'); }
-      if (s.phase === 'handover' && !this.canStart()) {
-        // El bitti ama yeni el için oyuncu yok: masayı temizle
-        s.phase = 'waiting'; s.board = []; s.result = null; s.currentBet = 0; s.toAct = -1;
-        s.started = false; // yeniden herkesin hazır olması beklenir
-        for (const p of this.players) p.ready = false;
-        for (const p of this.players) if (p.leaving) { s.seats[p.seat] = null; this.log(`${p.name} masadan kalktı.`); }
-        for (const p of this.players) Object.assign(p, { hole: [], bet: 0, contrib: 0, inHand: false, folded: false, allIn: false, lastAction: '', shown: false });
-        return true;
-      }
-      return this.startHand();
+    // Her el sonunda masa temizlenir; yeni el herkes yeniden "Hazırım" deyince başlar
+    if (s.phase === 'handover' && now > s.nextHandAt) {
+      s.phase = 'waiting'; s.board = []; s.result = null; s.currentBet = 0; s.toAct = -1;
+      for (const p of this.players) if (p.leaving) { s.seats[p.seat] = null; this.log(`${p.name} masadan kalktı.`); }
+      for (const p of this.players) Object.assign(p, { hole: [], bet: 0, contrib: 0, inHand: false, folded: false, allIn: false, lastAction: '', shown: false, ready: false });
+      return true;
     }
+    if (s.phase === 'waiting' && this.allReady()) return this.startHand();
     return false;
   }
 

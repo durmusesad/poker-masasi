@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=18';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=19';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,6 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
+const VER = 19;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -81,6 +82,14 @@ function connect() {
   };
   w.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.t === 'hello') {
+      // Sayfa eskiyse (tarayıcı önbelleği) bir kez taze sürümü yükle
+      if (m.ver > VER && sessionStorage.getItem('pk_reload') !== String(m.ver)) {
+        sessionStorage.setItem('pk_reload', String(m.ver));
+        location.replace(location.pathname + '?yeni=' + m.ver);
+      }
+      return;
+    }
     if (m.t === 'state') {
       if (!joined) { joined = true; setBusy(false); lobbyMsg(''); showGame(); }
       banner(''); view = m.v; viewAt = Date.now(); render();
@@ -209,22 +218,37 @@ function render() {
     const seated = v.seats.filter(p => p && p.connected && !p.sitOut);
     const rd = seated.filter(p => p.ready).length;
     res = `<div class="muted">${seated.length < 2 ? 'En az 2 oyuncu bekleniyor… Boş koltuğa oturabilirsin.'
-      : v.started ? 'Yeni el başlıyor…' : `Herkesin hazır olması bekleniyor <b>${rd}/${seated.length}</b>`}</div>`;
+      : `Yeni el için herkesin hazır olması bekleniyor <b>${rd}/${seated.length}</b>`}</div>`;
   }
   $('#result').innerHTML = res;
 
   // Koltuklar
   const html = [];
-  // 5 sabit koltuk; oturuyorsam benimki hep altta, saat yönünde diğerleri
+  // Üstten görünen deri koltuk (sırt + kolçaklar + minder)
+const CHAIR_SVG = `
+  <defs>
+    <radialGradient id="cu" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#8a2a33"/><stop offset="1" stop-color="#4a0e16"/></radialGradient>
+    <linearGradient id="bk" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#3a0a10"/><stop offset="1" stop-color="#6e1a24"/></linearGradient>
+  </defs>
+  <path d="M10 70 Q10 92 50 92 Q90 92 90 70 L90 62 Q50 76 10 62 Z" fill="url(#bk)" stroke="#c9a050" stroke-width="2"/>
+  <rect x="6" y="26" width="16" height="48" rx="8" fill="#55121b" stroke="#c9a050" stroke-width="1.5"/>
+  <rect x="78" y="26" width="16" height="48" rx="8" fill="#55121b" stroke="#c9a050" stroke-width="1.5"/>
+  <rect x="22" y="18" width="56" height="54" rx="14" fill="url(#cu)" stroke="#c9a050" stroke-width="1.5"/>
+  <path d="M30 30 H70 M30 45 H70 M30 60 H70" stroke="#00000033" stroke-width="2"/>
+  <g fill="#e2b84a"><circle cx="18" cy="76" r="1.8"/><circle cx="34" cy="83" r="1.8"/><circle cx="50" cy="85" r="1.8"/><circle cx="66" cy="83" r="1.8"/><circle cx="82" cy="76" r="1.8"/></g>`;
+// 5 sabit koltuk; oturuyorsam benimki hep altta, saat yönünde diğerleri
   const N = v.maxSeats || MAX_SEATS;
   const seatAng = k => Math.PI / 2 + ((k - mySeat + N) % N) * 2 * Math.PI / N;
   const seatXY = k => { const a = seatAng(k); return [50 + 45 * se(Math.cos(a)), 50 + 44 * se(Math.sin(a))]; };
   const occ = v.seats.filter(Boolean);
   for (let k = 0; k < N; k++) if (!v.seats[k]) {
     const [x, y] = seatXY(k);
-    html.push(`<div class="seat empty" style="left:${x}%;top:${y}%">${v.me
-      ? '<div class="plate empty-plate"><span>Boş koltuk</span></div>'
-      : `<button class="plate empty-plate take" data-take="${k}"><b>＋</b><span>Otur</span></button>`}</div>`);
+    const rot = seatAng(k) * 180 / Math.PI - 90;   // sırtı dışarı, oturağı masaya dönük
+    html.push(`<div class="seat empty${v.me ? '' : ' can'}" style="left:${x}%;top:${y}%">
+      <${v.me ? 'div' : 'button'} class="chair" ${v.me ? '' : `data-take="${k}" title="Bu koltuğa otur"`}>
+        <svg viewBox="0 0 100 100" style="transform:rotate(${rot}deg)" aria-hidden="true">${CHAIR_SVG}</svg>
+        <span class="chair-l">${v.me ? 'Boş' : 'Otur'}</span>
+      </${v.me ? 'div' : 'button'}></div>`);
   }
   const dealt = occ.filter(p => p.cardCount || (p.hole && p.hole.length));
   const wonBy = new Map(v.phase === 'handover' && v.result ? v.result.winners.map(w => [w.seat, w.amount]) : []);
@@ -246,7 +270,7 @@ function render() {
     if (!p.connected) status = 'Bağlantı yok';
     else if (p.sitOut) status = 'Mola';
     else if (p.chips === 0 && !p.inHand) status = 'Fiş yok';
-    else if (v.phase === 'waiting' && !v.started) status = p.ready ? '<span class="rdy">✓ Hazır</span>' : 'Hazır değil';
+    else if (v.phase === 'waiting') status = p.ready ? '<span class="rdy">✓ Hazır</span>' : 'Hazır değil';
     const won = wonBy.get(p.seat);
     const said = (v.chat || []).filter(m => m.seat === p.seat && m.name === p.name && Date.now() - m.at < 5000).pop();
     html.push(`
@@ -274,6 +298,7 @@ function render() {
   $('#settingsBtn').hidden = !(v.me && v.me.isHost);
   $('#sitBtn').hidden = !v.me;
   $('#standBtn').hidden = !v.me;
+  document.body.classList.toggle('seated', !!v.me);
   if (v.me) $('#sitBtn').textContent = v.me.sitOut ? 'Oyuna dön' : 'Mola ver';
 
   renderActions();
@@ -480,14 +505,12 @@ function renderActions() {
   }
 
   let info = '';
-  if (v.phase === 'waiting' && !v.started) {
+  if (v.phase === 'waiting') {
     const seated = v.seats.filter(p => p && p.connected && !p.sitOut);
     info = me.ready
       ? `<button class="btn ready on big" id="readyBtn">✓ Hazırsın<small>vazgeçmek için tıkla</small></button>`
       : `<button class="btn primary big" id="readyBtn">Hazırım</button>`;
     info += `<div class="info">${seated.length < 2 ? 'Oyun için en az 2 kişi gerekli.' : `${seated.filter(p => p.ready).length}/${seated.length} kişi hazır · herkes hazır olunca başlar`}</div>`;
-  } else if (v.phase === 'waiting') {
-    info = '';
   } else if (v.phase === 'handover') {
     info = '<div class="info" id="nextIn"></div>';
   } else {

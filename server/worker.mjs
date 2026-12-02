@@ -2,6 +2,7 @@
 // Tek masa: oyun motoru burada çalışır, oyuncular WebSocket ile bağlanır.
 import { Game } from '../js/engine.js';
 
+const VERSION = 19;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
 const OFF_LIMIT = 10e3;             // sadece sunucu yeniden başlayınca: oyuncuların geri bağlanma payı
 const SILENT_LIMIT = 12e3;          // bu kadar süre ses vermeyen bağlantı kopmuş sayılır (nabız 4 sn'de bir)
 const ORIGINS = ['https://durmusesad.github.io', 'http://localhost:8765'];
@@ -29,7 +30,7 @@ export class PokerTable {
       let s = await ctx.storage.get('s');
       if (s && s.settings.bb < 100) s = null;   // eski (5-100'lük çip) masa: yeni çiplerle sıfırdan
       this.game = new Game(s || null);
-      if (this.game.s.phase === 'waiting') { this.game.s.started = false; for (const p of this.game.players) p.ready = false; }
+      if (this.game.s.phase === 'waiting') for (const p of this.game.players) p.ready = false;
       // Sunucu yeniden başladıysa herkes bağlantısız sayılır, geri gelince devam eder
       const now = Date.now();
       for (const p of this.game.players) { p.connected = false; p.offAt = p.offAt || now; }
@@ -94,6 +95,7 @@ export class PokerTable {
       if (!id) return;
       const name = String(m.name || '').trim().slice(0, 16) || 'Oyuncu';
       this.names.set(id, name);
+      ws.send(JSON.stringify({ t: 'hello', ver: VERSION }));
       const p = g.find(id);
       if (p) { g.addPlayer(id, name); p.offAt = 0; }
       // Aynı oyuncu başka bağlantıdan geldiyse eskisini kapat
