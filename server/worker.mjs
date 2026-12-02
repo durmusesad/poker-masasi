@@ -2,7 +2,8 @@
 // Tek masa: oyun motoru burada çalışır, oyuncular WebSocket ile bağlanır.
 import { Game } from '../js/engine.js';
 
-const OFF_LIMIT = 15e3;             // 15 sn bağlanmayan oyuncu masadan kalkar (sayfa yenileme payı)
+const OFF_LIMIT = 10e3;             // sadece sunucu yeniden başlayınca: oyuncuların geri bağlanma payı
+const SILENT_LIMIT = 12e3;          // bu kadar süre ses vermeyen bağlantı kopmuş sayılır (nabız 4 sn'de bir)
 const ORIGINS = ['https://durmusesad.github.io', 'http://localhost:8765'];
 
 export default {
@@ -20,6 +21,7 @@ export class PokerTable {
     this.ctx = ctx;
     this.conns = new Map();         // ws -> oyuncu id (oturmamış izleyiciler de)
     this.names = new Map();         // id -> ad (koltuk seçince kullanılır)
+    this.seen = new Map();          // ws -> son mesaj zamanı
     this.game = null;
     this.timer = null;
     this.dirty = false;
@@ -71,6 +73,7 @@ export class PokerTable {
 
   onOpen(ws) {
     this.start();
+    this.seen.set(ws, Date.now());
     ws.addEventListener('message', e => { try { this.onMsg(ws, e.data); } catch (err) { console.error(err); } });
     const close = () => this.onClose(ws);
     ws.addEventListener('close', close);
@@ -78,6 +81,7 @@ export class PokerTable {
   }
 
   onMsg(ws, raw) {
+    this.seen.set(ws, Date.now());
     if (typeof raw !== 'string' || raw.length > 4096) return;
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
@@ -131,18 +135,24 @@ export class PokerTable {
     this.broadcast();
   }
 
+  // Bağlantısı kopan oyuncu hemen masadan düşer: elin ortasındaysa eli bırakılır,
+  // tek rakip kaldıysa pot ona geçer ve el biter.
   onClose(ws) {
+    this.seen.delete(ws);
     const id = this.conns.get(ws);
     if (!this.conns.delete(ws) || !id) return;
-    if (!this.online(id)) {
+    if (!this.online(id) && this.game.find(id)) {
       this.game.setConnected(id, false);
-      const p = this.game.find(id); if (p) p.offAt = Date.now();
+      this.game.removePlayer(id);
       this.broadcast();
     }
   }
 
   tick() {
-    const g = this.game, now = Date.now();
+    const now = Date.now();
+    // Sessizce kopan bağlantılar (internet gitti, telefon kilitlendi)
+    for (const [ws, t] of this.seen) if (now - t > SILENT_LIMIT) { try { ws.close(1000, 'timeout'); } catch { } this.onClose(ws); }
+    const g = this.game;
     let ch = false;
     try { ch = g.tick(now); } catch (e) { console.error('tick', e); }
     for (const p of g.players) {

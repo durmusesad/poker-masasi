@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=16';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=17';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -74,7 +74,11 @@ function connect() {
   // Sunucu uyuyorsa ilk açılış birkaç saniye sürebilir
   const slowT = setTimeout(() => { if (!joined && w.readyState === 0) lobbyMsg('Masa hazırlanıyor, birkaç saniye…'); }, 3000);
   const failT = setTimeout(() => { if (w.readyState !== 1) w.close(); }, 20000);
-  w.onopen = () => { clearTimeout(failT); wsTries = 0; w.send(JSON.stringify({ t: 'join', id: token, name: myName })); };
+  w.onopen = () => {
+    clearTimeout(failT); wsTries = 0; w.send(JSON.stringify({ t: 'join', id: token, name: myName }));
+    // Nabız: sunucu sessiz kalan bağlantıyı kopmuş sayar
+    const hb = setInterval(() => { if (w.readyState === 1) w.send('{"t":"ping"}'); else clearInterval(hb); }, 4000);
+  };
   w.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'state') {
