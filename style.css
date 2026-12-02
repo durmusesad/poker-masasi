@@ -372,11 +372,23 @@ dialog::backdrop { background: #000a; }
 .help-list li b { display: block; color: var(--gold); }
 .help-list li span { font-size: 13px; color: var(--muted); }
 
-.act-l, .act-r { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.act-l .hint { max-width: none; }
+/* ---------- Alt alan: kutu yok, kendi çiplerin + hamleler ---------- */
+.actions { background: none !important; border: 0 !important; box-shadow: none !important; padding: 4px 0 !important; min-height: 0 !important; }
+.act-l, .act-r { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.act-l { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 14px; }
+.mystack { display: flex; align-items: flex-end; gap: 12px; }
+.mystack .chips { --chip: 30px; }
+.mystack-l { display: flex; flex-direction: column; line-height: 1.15; }
+.mystack-l small { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+.mystack-l b { font-size: 24px; color: var(--gold); font-weight: 800; }
+.hint { width: auto; max-width: 460px; background: #00000030; border: 0; border-radius: 12px; padding: 6px 12px; gap: 2px; }
+.hint-top { font-size: 15px; gap: 10px; justify-content: flex-start; }
+.eq { font-weight: 800; font-size: 14px; }
+.hint-top .help { margin-left: auto; }
+.info { font-size: 14px; }
 @media (min-width: 900px) {
-  .actions:has(.act-l) { flex-direction: row; align-items: stretch; }
-  .actions:has(.act-l) .act-l { flex: 0 0 38%; }
-  .actions:has(.act-l) .act-r { flex: 1; justify-content: center; }
-  .actions .hint { height: 100%; justify-content: center; }
+  .actions:has(.act-r) { flex-direction: row; align-items: center; }
+  .actions:has(.act-r) .act-l { flex: 0 0 44%; justify-content: flex-start; }
+  .actions:has(.act-r) .act-r { flex: 1; }
 }
+@media (max-width: 640px) { .mystack .chips { --chip: 22px; } .mystack-l b { font-size: 20px; } }

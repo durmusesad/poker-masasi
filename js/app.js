@@ -1,4 +1,4 @@
-import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=10';
+import { Game, bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=11';
 
 const $ = s => document.querySelector(s);
 const PREFIX = 'pokermasasi-dx26-';
@@ -456,10 +456,8 @@ function hintHTML(v, me, L) {
   }
   const html = `
     <div class="hint">
-      <div class="hint-top"><b>${a.title}</b><button class="help" id="helpBtn" title="El sıralaması">?</button></div>
-      ${a.detail ? `<div class="hint-d">${a.detail}</div>` : ''}
+      <div class="hint-top"><b>${a.title}</b><span class="eq" style="color:${col}" title="Rastgele 400 el oynatılarak hesaplandı">%${pct} şans</span><button class="help" id="helpBtn" title="El sıralaması">?</button></div>
       ${a.draw ? `<div class="hint-d draw">🎯 ${a.draw}</div>` : ''}
-      <div class="meter" title="Rastgele 400 el oynatılarak hesaplandı"><i style="width:${pct}%;background:${col}"></i><span>Kazanma şansın ≈ %${pct} · ${opp} rakip</span></div>
       ${tip ? `<div class="hint-tip">${tip}</div>` : ''}
     </div>`;
   return { html, cards: a.cards };
@@ -474,13 +472,18 @@ function renderActions() {
   const box = $('#actions');
   const me = v.me && v.seats[v.me.seat];
   const L = v.me && v.me.legal;
-  const key = JSON.stringify([v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length]);
+  const key = JSON.stringify([v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.bet, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length]);
   if (key === lastActionKey) return;
   lastActionKey = key;
   extra = 0; extraHist = [];
 
-  if (!v.me) { box.hidden = false; box.innerHTML = '<div class="info">İzleyici olarak bakıyorsun.</div>'; return; }
+  if (!v.me) { box.innerHTML = '<div class="info">İzleyici olarak bakıyorsun.</div>'; return; }
   const hint = hintHTML(v, me, L).html;
+  const mine = `
+    <div class="mystack">
+      ${me.chips > 0 ? chipsHTML(me.chips, 6, 10) : ''}
+      <div class="mystack-l"><small>Fişlerin</small><b>${fmt(me.chips)}</b>${me.bet > 0 ? `<small>Masada: ${fmt(me.bet)}</small>` : ''}</div>
+    </div>`;
 
   if (L) {
     const pot = v.pot + v.seats.reduce((a, p) => a + (p ? p.bet : 0), 0);
@@ -491,9 +494,8 @@ function renderActions() {
     const half = v.currentBet + Math.floor((pot + L.toCall) / 2), full = v.currentBet + pot + L.toCall;
     if (half > L.minTo && half < L.maxTo) presets.push(['½ Pot', half]);
     if (full > L.minTo && full < L.maxTo) presets.push(['Pot', full]);
-    box.hidden = false;
     box.innerHTML = `
-      ${hint ? `<div class="act-l">${hint}</div>` : ''}
+      <div class="act-l">${mine}${hint}</div>
       <div class="act-r">
       <div class="row main">
         <button class="btn fold" data-a="fold">Pas<small>elini bırak</small></button>
@@ -544,12 +546,11 @@ function renderActions() {
     info = '<div class="info" id="nextIn"></div>';
   } else {
     const t = v.seats[v.toAct];
-    info = `<div class="info">${me.inHand && !me.folded ? '' : (me.inHand ? 'Pas geçtin. ' : 'Bir sonraki eli bekliyorsun. ')}Sıra: <b>${t ? esc(t.name) : ''}</b></div>`;
+    info = `<div class="info">${me.inHand && !me.folded ? '' : (me.inHand ? 'Pas geçtin · ' : 'Sonraki eli bekliyorsun · ')}Sıra: <b>${t ? esc(t.name) : ''}</b></div>`;
   }
   const rebuy = me.chips === 0 && !(me.inHand && !me.folded && v.phase !== 'handover' && v.phase !== 'waiting')
     ? '<button class="btn primary" id="rebuyBtn">Yeniden fiş al</button>' : '';
-  box.hidden = !hint && !info && !rebuy;
-  box.innerHTML = (hint ? `<div class="act-l">${hint}</div>` : '') + `<div class="act-r">${info}${rebuy}</div>`;
+  box.innerHTML = `<div class="act-l">${mine}${hint}</div>` + (info || rebuy ? `<div class="act-r">${info}${rebuy}</div>` : '');
   $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
   bindHelp();
 }
