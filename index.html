@@ -6,7 +6,7 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 <main id="lobby" class="screen">
@@ -34,6 +34,7 @@
   <div id="banner" class="banner" hidden></div>
   <section class="table-wrap">
     <div id="table" class="table">
+      <div id="chairsBack" class="chairs"></div>
       <div class="rail"></div>
       <div class="felt"><div class="betline"></div><div class="logo"><span>♠ ♥</span>POKER MASASI<span>♣ ♦</span></div></div>
       <div class="center">
@@ -42,6 +43,7 @@
         <div id="pot" class="pot"></div>
         <div id="result" class="result"></div>
       </div>
+      <div id="chairsFront" class="chairs"></div>
       <div id="seats"></div>
     </div>
   </section>
@@ -103,6 +105,6 @@
 
 <button id="standBtn" class="btn stand-btn" hidden>⤴ Koltuktan kalk</button>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=19"></script>
+<script type="module" src="js/app.js?v=20"></script>
 </body>
 </html>

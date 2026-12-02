@@ -409,20 +409,25 @@ dialog::backdrop { background: #000a; }
   .pchip { width: 52px; height: 52px; font-size: 14px; }
 }
 
-/* ---------- Boş koltuklar (deri koltuk) + hazır ---------- */
-.seat.empty { width: clamp(70px, 9vw, 100px); }
-.chair { appearance: none; background: none; border: 0; padding: 0; position: relative; width: 100%; aspect-ratio: 1; display: grid; place-items: center; color: inherit; }
-.chair svg { width: 100%; height: 100%; filter: drop-shadow(0 6px 8px #000a); transition: transform .15s; }
-.chair-l {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  font: 800 12px/1 system-ui, sans-serif; letter-spacing: .5px; color: #f0d9a8; text-shadow: 0 1px 2px #000;
-  background: #00000055; padding: 4px 8px; border-radius: 10px; pointer-events: none;
+/* ---------- Koltuklar ---------- */
+.chairs { position: absolute; inset: 0; pointer-events: none; }
+.chair { position: absolute; width: clamp(64px, 8.5vw, 104px); }
+.chair svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 8px 10px #000b); }
+.chair.far { transform: translate(-50%, -80%); }      /* masanın arkasında, alt kısmı masanın altına girer */
+.chair.near { transform: translate(-50%, -26%); }     /* masanın önünde, arkadan görünür */
+.chair.near.taken { opacity: .9; }
+.seat.empty { width: auto; }
+.seat-tag {
+  font: 700 13px/1 system-ui, sans-serif; padding: 7px 12px; border-radius: 16px; white-space: nowrap;
+  background: #1a0408cc; color: #f0d9a899; border: 1px dashed #e2b84a55;
 }
-.seat.empty:not(.can) .chair { opacity: .55; }
-.seat.empty.can .chair { cursor: pointer; }
-.seat.empty.can .chair:hover svg { filter: drop-shadow(0 0 10px #e2b84a99) drop-shadow(0 6px 8px #000a); }
-.seat.empty.can .chair-l { background: var(--gold); color: #3a0a10; text-shadow: none; }
-.seat.empty.can .chair:hover .chair-l { transform: translate(-50%, -50%) scale(1.1); }
+button.seat-tag.take {
+  appearance: none; cursor: pointer; background: linear-gradient(180deg, #e8c25a, #cf9f35); color: #4a0c14;
+  border: 1px solid #f0d080; box-shadow: 0 3px 0 #8a6420, 0 6px 14px #0008; font-size: 14px; padding: 8px 14px;
+  transition: transform .12s;
+}
+button.seat-tag.take:hover { transform: scale(1.08); }
+@media (max-width: 640px) { .chair { width: 15vw; } .seat-tag { font-size: 11px; padding: 5px 8px; } }
 .stand-btn {
   position: fixed; right: 14px; bottom: 14px; z-index: 30;
   background: #2a070ce6; border-color: #7a1a28; font-size: 14px; box-shadow: 0 8px 20px #0008;
@@ -476,3 +481,5 @@ dialog::backdrop { background: #000a; }
 .pchip i.lg { font-size: 13px; letter-spacing: -.3px; }
 .tchip i.lg { font-size: 10px; letter-spacing: -.3px; }
 @media (max-width: 640px) { .tchip-top i.lg { font-size: 9px; } }
+.table-wrap { padding-top: 9%; }
+@media (max-width: 640px) { .table-wrap { padding-top: 20%; } }

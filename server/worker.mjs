@@ -2,7 +2,7 @@
 // Tek masa: oyun motoru burada çalışır, oyuncular WebSocket ile bağlanır.
 import { Game } from '../js/engine.js';
 
-const VERSION = 19;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
+const VERSION = 20;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
 const OFF_LIMIT = 10e3;             // sadece sunucu yeniden başlayınca: oyuncuların geri bağlanma payı
 const SILENT_LIMIT = 12e3;          // bu kadar süre ses vermeyen bağlantı kopmuş sayılır (nabız 4 sn'de bir)
 const ORIGINS = ['https://durmusesad.github.io', 'http://localhost:8765'];

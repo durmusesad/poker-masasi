@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=19';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=20';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 19;   // sunucudaki VERSION ile aynı olmalı
+const VER = 20;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -188,6 +188,50 @@ function winCards() {
   return set;
 }
 
+// ---------- Koltuklar: masanın arkasında/önünde duran kumarhane koltukları ----------
+// Uzak taraftakiler (üst) önden görünür ve masanın arkasında kalır; yakın taraftakiler arkadan görünür, masanın önünde durur.
+const CHAIR_FRONT = `
+  <defs>
+    <linearGradient id="chL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8e2633"/><stop offset="1" stop-color="#4c0d16"/></linearGradient>
+    <linearGradient id="chS" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a1e2a"/><stop offset="1" stop-color="#3e0a12"/></linearGradient>
+  </defs>
+  <rect x="44" y="96" width="12" height="18" fill="#2a1a10"/>
+  <ellipse cx="50" cy="114" rx="24" ry="4" fill="#1a0f08"/>
+  <path d="M16 74 V30 Q16 6 50 6 Q84 6 84 30 V74 Z" fill="url(#chL)" stroke="#c9a050" stroke-width="2.5"/>
+  <path d="M24 70 V32 Q24 15 50 15 Q76 15 76 32 V70" fill="none" stroke="#00000040" stroke-width="2"/>
+  <g fill="#e2b84a"><circle cx="38" cy="30" r="2"/><circle cx="62" cy="30" r="2"/><circle cx="50" cy="42" r="2"/><circle cx="38" cy="54" r="2"/><circle cx="62" cy="54" r="2"/></g>
+  <path d="M38 30 L50 42 L62 30 M38 54 L50 42 L62 54" stroke="#00000030" stroke-width="1.5" fill="none"/>
+  <rect x="3" y="56" width="17" height="34" rx="8" fill="url(#chS)" stroke="#c9a050" stroke-width="2"/>
+  <rect x="80" y="56" width="17" height="34" rx="8" fill="url(#chS)" stroke="#c9a050" stroke-width="2"/>
+  <rect x="12" y="70" width="76" height="26" rx="10" fill="url(#chS)" stroke="#c9a050" stroke-width="2"/>`;
+const CHAIR_BACK = `
+  <defs>
+    <linearGradient id="cbL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6e1a24"/><stop offset="1" stop-color="#3a0910"/></linearGradient>
+  </defs>
+  <rect x="3" y="40" width="17" height="30" rx="8" fill="#4c0d16" stroke="#c9a050" stroke-width="2"/>
+  <rect x="80" y="40" width="17" height="30" rx="8" fill="#4c0d16" stroke="#c9a050" stroke-width="2"/>
+  <path d="M16 96 V30 Q16 6 50 6 Q84 6 84 30 V96 Z" fill="url(#cbL)" stroke="#c9a050" stroke-width="2.5"/>
+  <path d="M50 12 V92" stroke="#00000035" stroke-width="2"/>
+  <path d="M22 88 H78" stroke="#c9a05088" stroke-width="1.5"/>`;
+let chairsKey = '';
+function renderChairs(N, seatAng) {
+  const occ = view.seats.map(p => !!p).join();
+  const key = N + '|' + (view.me ? view.me.seat : -1) + '|' + occ + '|' + innerWidth;
+  if (key === chairsKey) return;
+  chairsKey = key;
+  const back = [], front = [];
+  for (let k = 0; k < N; k++) {
+    const a = seatAng(k), c = Math.cos(a), s = Math.sin(a);
+    const far = s < 0;
+    const x = 50 + 48 * se(c), y = far ? 50 + 47 * se(s) : 50 + 49 * se(s);
+    const cls = `chair ${far ? 'far' : 'near'}${view.seats[k] ? ' taken' : ''}`;
+    const el = `<div class="${cls}" style="left:${x}%;top:${y}%"><svg viewBox="0 0 100 ${far ? 118 : 100}" aria-hidden="true">${far ? CHAIR_FRONT : CHAIR_BACK}</svg></div>`;
+    (far ? back : front).push(el);
+  }
+  $('#chairsBack').innerHTML = back.join('');
+  $('#chairsFront').innerHTML = front.join('');
+}
+
 function render() {
   if (!view) return;
   const v = view;
@@ -224,31 +268,16 @@ function render() {
 
   // Koltuklar
   const html = [];
-  // Üstten görünen deri koltuk (sırt + kolçaklar + minder)
-const CHAIR_SVG = `
-  <defs>
-    <radialGradient id="cu" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#8a2a33"/><stop offset="1" stop-color="#4a0e16"/></radialGradient>
-    <linearGradient id="bk" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#3a0a10"/><stop offset="1" stop-color="#6e1a24"/></linearGradient>
-  </defs>
-  <path d="M10 70 Q10 92 50 92 Q90 92 90 70 L90 62 Q50 76 10 62 Z" fill="url(#bk)" stroke="#c9a050" stroke-width="2"/>
-  <rect x="6" y="26" width="16" height="48" rx="8" fill="#55121b" stroke="#c9a050" stroke-width="1.5"/>
-  <rect x="78" y="26" width="16" height="48" rx="8" fill="#55121b" stroke="#c9a050" stroke-width="1.5"/>
-  <rect x="22" y="18" width="56" height="54" rx="14" fill="url(#cu)" stroke="#c9a050" stroke-width="1.5"/>
-  <path d="M30 30 H70 M30 45 H70 M30 60 H70" stroke="#00000033" stroke-width="2"/>
-  <g fill="#e2b84a"><circle cx="18" cy="76" r="1.8"/><circle cx="34" cy="83" r="1.8"/><circle cx="50" cy="85" r="1.8"/><circle cx="66" cy="83" r="1.8"/><circle cx="82" cy="76" r="1.8"/></g>`;
-// 5 sabit koltuk; oturuyorsam benimki hep altta, saat yönünde diğerleri
+  // 5 sabit koltuk; oturuyorsam benimki hep altta, saat yönünde diğerleri
   const N = v.maxSeats || MAX_SEATS;
   const seatAng = k => Math.PI / 2 + ((k - mySeat + N) % N) * 2 * Math.PI / N;
-  const seatXY = k => { const a = seatAng(k); return [50 + 45 * se(Math.cos(a)), 50 + 44 * se(Math.sin(a))]; };
   const occ = v.seats.filter(Boolean);
+  renderChairs(N, seatAng);
   for (let k = 0; k < N; k++) if (!v.seats[k]) {
-    const [x, y] = seatXY(k);
-    const rot = seatAng(k) * 180 / Math.PI - 90;   // sırtı dışarı, oturağı masaya dönük
-    html.push(`<div class="seat empty${v.me ? '' : ' can'}" style="left:${x}%;top:${y}%">
-      <${v.me ? 'div' : 'button'} class="chair" ${v.me ? '' : `data-take="${k}" title="Bu koltuğa otur"`}>
-        <svg viewBox="0 0 100 100" style="transform:rotate(${rot}deg)" aria-hidden="true">${CHAIR_SVG}</svg>
-        <span class="chair-l">${v.me ? 'Boş' : 'Otur'}</span>
-      </${v.me ? 'div' : 'button'}></div>`);
+    const a = seatAng(k), x = 50 + 45 * se(Math.cos(a)), y = 50 + 44 * se(Math.sin(a));
+    html.push(`<div class="seat empty${v.me ? '' : ' can'}" style="left:${x}%;top:${y}%">${v.me
+      ? '<span class="seat-tag">Boş koltuk</span>'
+      : `<button class="seat-tag take" data-take="${k}">＋ Otur</button>`}</div>`);
   }
   const dealt = occ.filter(p => p.cardCount || (p.hole && p.hole.length));
   const wonBy = new Map(v.phase === 'handover' && v.result ? v.result.winners.map(w => [w.seat, w.amount]) : []);
