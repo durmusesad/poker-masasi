@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=22';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=23';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 22;   // sunucudaki VERSION ile aynı olmalı
+const VER = 23;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -146,8 +146,49 @@ function chipsHTML(n, max = 6) {
 }
 // Oyuncunun kendi çipleri: her değer ayrı kule, altında adet
 // Oyuncunun kendi çipleri: her değerden tek çip (üstten), köşesinde adet
+// Elindeki çiplerin dökümü (istemcide tutulur): bozdurunca/ödeyince değişir, toplam sunucuyla uyumlu kalır
+let myComp = null;
+const compSum = c => DENOMS.reduce((a, [d]) => a + d * (c[d] || 0), 0);
+// Döküme göre ödeme: önce büyükten küçüğe tam öder; yetmezse daha büyük bir çipi verip para üstünü alır
+function payFrom(comp, amt) {
+  const c = { ...comp }, used = Object.fromEntries(DENOMS.map(([d]) => [d, 0]));
+  for (const [d] of DENOMS) { const k = Math.min(c[d], Math.floor(amt / d)); c[d] -= k; used[d] += k; amt -= k * d; }
+  if (amt > 0) {
+    const big = DENOMS.slice().reverse().find(([d]) => d > amt && c[d] > 0);
+    if (big) {
+      c[big[0]]--; used[big[0]]++;
+      const ch = breakdown(big[0] - amt);
+      for (const [d] of DENOMS) c[d] += ch[d];
+    } else return null;
+  }
+  return { comp: c, used };
+}
+function syncComp(total) {
+  if (!myComp) { myComp = breakdown(total, START_SET); return myComp; }
+  const cur = compSum(myComp);
+  if (total > cur) { const add = breakdown(total - cur); for (const [d] of DENOMS) myComp[d] += add[d]; }
+  else if (total < cur) { const r = payFrom(myComp, cur - total); myComp = r ? r.comp : breakdown(total, START_SET); }
+  return myComp;
+}
+// Bir çipi bir alt değerlere boz
+const BREAK = { 2000: { 1000: 2 }, 1000: { 500: 2 }, 500: { 200: 2, 100: 1 }, 200: { 100: 2 } };
+function breakChip(d, free) {
+  if (!BREAK[d]) { toast('100\'lük çip daha fazla bozulamaz'); return false; }
+  if (!myComp || free <= 0) return false;
+  myComp[d]--;
+  for (const [k, n] of Object.entries(BREAK[d])) myComp[k] += n;
+  toast(`${fmt(d)}'lik bozuldu: ${Object.entries(BREAK[d]).sort((a, b) => b[0] - a[0]).map(([k, n]) => `${n}×${fmt(+k)}`).join(' + ')}`, 1800);
+  return true;
+}
+// Elindeki (masaya atılmamış) çiplerle tam bu miktar yapılabilir mi?
+function canForm(cnt, amt) {
+  const u = amt / 100; if (!Number.isInteger(u)) return false;
+  let ok = new Uint8Array(u + 1); ok[0] = 1;
+  for (const [d] of DENOMS) { const w = d / 100; for (let k = 0; k < (cnt[d] || 0); k++) { for (let x = u; x >= w; x--) if (ok[x - w]) ok[x] = 1; if (ok[u]) return true; } }
+  return !!ok[u];
+}
 function myChipsHTML(n) {
-  const cnt = breakdown(n, START_SET);
+  const cnt = syncComp(n);
   return `<div class="tray">${DENOMS.slice().reverse().map(([d, c]) =>
     `<div class="col${cnt[d] ? '' : ' empty'}" data-den="${d}" data-n="${cnt[d]}" style="--c:${c}" title="${fmt(d)}'lik çip">
        <div class="tchip-top"><span>${chipLabel(d)}</span></div><b class="cnt">${cnt[d]}</b>
@@ -458,10 +499,10 @@ function hintHTML(v, me, L) {
     const pot = v.pot + v.seats.reduce((s, p) => s + (p ? p.bet : 0), 0);
     if (L.toCall > 0) {
       const need = L.toCall / (pot + L.toCall);
-      tip = eq > need + 0.2 && L.canRaise ? '💡 Elin güçlü: <b>arttırmayı</b> düşünebilirsin.'
-        : eq >= need ? `💡 <b>Görmek</b> mantıklı (gereken şans %${Math.round(need * 100)}, seninki %${pct}).`
-        : `💡 Zayıf görünüyor: <b>pas</b> mantıklı (görmek için %${Math.round(need * 100)} şans gerekir).`;
-    } else tip = eq > Math.max(0.55, 1.6 / (opp + 1)) && L.canRaise ? '💡 Elin iyi: <b>bahis</b> yapıp potu büyüt.' : '💡 Bahis yok: <b>kontrol</b> et, bedavaya devam.';
+      tip = eq > need + 0.2 && L.canRaise ? '💡 Elin güçlü: <b>raise</b> düşünebilirsin.'
+        : eq >= need ? `💡 <b>Call</b> mantıklı (gereken şans %${Math.round(need * 100)}, seninki %${pct}).`
+        : `💡 Zayıf görünüyor: <b>fold</b> mantıklı (call için %${Math.round(need * 100)} şans gerekir).`;
+    } else tip = eq > Math.max(0.55, 1.6 / (opp + 1)) && L.canRaise ? '💡 Elin iyi: <b>bet</b> yapıp potu büyüt.' : '💡 Bahis yok: <b>check</b> et, bedavaya devam.';
   }
   const html = `
     <div class="hint">
@@ -502,50 +543,70 @@ function renderActions() {
 
   if (L) {
     // Masaya atılan çipler (thrownSum) bu hamlede koyacağın miktardır. Düğme ancak yeterli çip atılınca açılır.
+    const mineAll = me.chips, landed = [];
     box.innerHTML = `
       <div class="act-l">${mine}${hint}</div>
       <div class="act-r">
         <div class="bet-guide" id="betGuide"></div>
         <div class="row main">
-          <button class="btn fold" data-a="fold">Pas<small>elini bırak</small></button>
-          <button class="btn check" data-a="check" id="checkBtn">Kontrol<small>bahis yok, geç</small></button>
+          <button class="btn fold" data-a="fold">Fold<small>elini bırak</small></button>
+          ${L.toCall > 0
+            ? `<button class="btn call" id="callBtn">${L.toCall >= mineAll ? 'All-in' : 'Call'} ${fmt(Math.min(L.toCall, mineAll))}<small>otomatik öde</small></button>`
+            : `<button class="btn check" data-a="check" id="checkBtn">Check<small>bahis yok, geç</small></button>`}
           <button class="btn raise" id="raiseBtn" disabled></button>
           <button class="btn undo" id="undoChip" disabled title="Son atılan çipi geri al">↶<small>geri al</small></button>
         </div>
       </div>`;
-    const mineAll = me.chips;
     // Atılan miktara göre ne yapılacağı
     const decide = () => {
       const T = thrownSum, to = L.myBet + T;
-      if (T === 0) return { ok: false, label: L.mustOpen ? 'Bahis aç' : L.toCall > 0 ? `Gör ${fmt(L.toCall)}` : 'Bahis yap', sub: 'önce çip at' };
+      const RB = v.currentBet ? 'Raise' : 'Bet';
+      if (T === 0) return { ok: false, label: RB, sub: 'çip sürükle' };
       if (T >= mineAll) return { ok: true, a: to <= v.currentBet ? 'call' : 'raise', to, label: `All-in ${fmt(T)}`, sub: 'tüm fişlerin' };
-      if (to < v.currentBet) return { ok: false, label: `Gör ${fmt(L.toCall)}`, sub: `${fmt(L.toCall - T)} daha at` };
-      if (to === v.currentBet) return { ok: true, a: 'call', label: `Gör ${fmt(T)}`, sub: 'bahsi eşitle' };
-      if (!L.canRaise) return { ok: false, label: 'Arttıramazsın', sub: `fazlasını geri al` };
-      if (to < L.minTo) return { ok: false, label: v.currentBet ? 'Arttır' : 'Bahis', sub: `en az ${fmt(L.minTo - L.myBet)} olmalı` };
-      return { ok: true, a: 'raise', to, label: `${v.currentBet ? 'Arttır' : 'Bahis'} ${fmt(T)}`, sub: v.currentBet ? `toplam ${fmt(to)}` : 'bahsi koy' };
+      if (to < v.currentBet) return { ok: false, label: `Call ${fmt(L.toCall)}`, sub: `${fmt(L.toCall - T)} daha at` };
+      if (to === v.currentBet) return { ok: true, a: 'call', label: `Call ${fmt(T)}`, sub: 'bahsi eşitle' };
+      if (!L.canRaise) return { ok: false, label: 'Raise yok', sub: `fazlasını geri al` };
+      if (to < L.minTo) return { ok: false, label: RB, sub: `en az ${fmt(L.minTo - L.myBet)} olmalı` };
+      return { ok: true, a: 'raise', to, label: `${RB} ${fmt(T)}`, sub: v.currentBet ? `toplam ${fmt(to)}` : 'bahsi koy' };
     };
     const upd = () => {
       const d = decide(), b = $('#raiseBtn');
       b.disabled = !d.ok; b.classList.toggle('ready', d.ok);
       b.innerHTML = `${d.label}<small>${d.sub}</small>`;
-      $('#checkBtn').disabled = !L.canCheck || thrownSum > 0;
+      if ($('#checkBtn')) $('#checkBtn').disabled = !L.canCheck || thrownSum > 0;
       $('#undoChip').disabled = !thrownSum;
+      const left = {}; for (const [dd] of DENOMS) left[dd] = myComp[dd] - landed.filter(c => c.val === dd).length;
+      const need = Math.min(L.toCall, mineAll) - thrownSum;
+      const noChange = need > 0 && !canForm(left, need);
       $('#betGuide').innerHTML = L.mustOpen ? `İlk bahsi sen açıyorsun: <b>çipleri masaya sürükle</b>`
-        : L.toCall > 0 ? `Oynamak için en az <b>${fmt(L.toCall)}</b> at · attığın: <b>${fmt(thrownSum)}</b>`
-        : `Bahis yapmak için çip sürükle ya da <b>kontrol</b> et · attığın: <b>${fmt(thrownSum)}</b>`;
+        : L.toCall > 0 ? `Call için <b>${fmt(L.toCall)}</b> · attığın: <b>${fmt(thrownSum)}</b>${noChange ? ` · <span class="warn">bozuk yok: büyük çipe dokun, bozdur</span>` : ''}`
+        : `Bet için çip sürükle ya da <b>check</b> · attığın: <b>${fmt(thrownSum)}</b>`;
       refreshMine();
     };
     upd();
     box.querySelector('[data-a="fold"]').onclick = () => send({ t: 'act', a: 'fold' });
-    $('#checkBtn').onclick = () => send({ t: 'act', a: 'check' });
-    $('#raiseBtn').onclick = () => { const d = decide(); if (d.ok) send({ t: 'act', a: d.a, amount: d.to }); };
-    const landed = [];
+    $('#checkBtn')?.addEventListener('click', () => send({ t: 'act', a: 'check' }));
+    $('#raiseBtn').onclick = () => {
+      const d = decide(); if (!d.ok) return;
+      for (const ch of landed) if (myComp[ch.val] > 0) myComp[ch.val]--;
+      send({ t: 'act', a: d.a, amount: d.to });
+    };
+    // Otomatik Call: gereken miktarı çiplerinden kendisi atar (gerekirse bozdurup para üstü alır)
+    $('#callBtn')?.addEventListener('click', () => {
+      if (thrownSum) { while (landed.length) { const ch = landed.pop(); ch.counted = false; returnChip(ch); } thrownSum = 0; }
+      const amt = Math.min(L.toCall, mineAll);
+      const r = payFrom(myComp, amt);
+      if (r) { autoChips(r.used); myComp = r.comp; }
+      send({ t: 'act', a: 'call' });
+    });
     throwCtx = {
       room: () => mineAll - thrownSum,
       land: ch => { thrownSum += ch.val; landed.push(ch); upd(); return true; },
     };
-    box.querySelectorAll('.tray .col[data-den]').forEach(c => bindChipDrag(c, () => +c.dataset.den, () => toast('Çipi tutup masaya sürükle')));
+    const bindTray = () => box.querySelectorAll('.tray .col[data-den]').forEach(c => bindChipDrag(c, () => +c.dataset.den, d => {
+      if (breakChip(d, +c.querySelector('.cnt').textContent)) { box.querySelector('.tray').outerHTML = myChipsHTML(me.chips); bindTray(); upd(); }
+    }));
+    bindTray();
     $('#undoChip').onclick = () => {
       const ch = landed.pop(); if (!ch) return;
       thrownSum -= ch.val; ch.counted = false; returnChip(ch); upd();
@@ -565,12 +626,16 @@ function renderActions() {
     info = '<div class="info" id="nextIn"></div>';
   } else {
     const t = v.seats[v.toAct];
-    info = `<div class="info">${me.inHand && !me.folded ? '' : (me.inHand ? 'Pas geçtin · ' : 'Sonraki eli bekliyorsun · ')}Sıra: <b>${t ? esc(t.name) : ''}</b></div>`;
+    info = `<div class="info">${me.inHand && !me.folded ? '' : (me.inHand ? 'Fold ettin · ' : 'Sonraki eli bekliyorsun · ')}Sıra: <b>${t ? esc(t.name) : ''}</b></div>`;
   }
   const rebuy = me.chips === 0 && !(me.inHand && !me.folded && v.phase !== 'handover' && v.phase !== 'waiting')
     ? '<button class="btn primary" id="rebuyBtn">Yeniden fiş al</button>' : '';
   box.innerHTML = `<div class="act-l">${mine}${hint}</div>` + (info || rebuy ? `<div class="act-r">${info}${rebuy}</div>` : '');
   $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
+  const bindBreak = () => box.querySelectorAll('.tray .col[data-den]').forEach(c => c.addEventListener('click', () => {
+    if (breakChip(+c.dataset.den, +c.dataset.n)) { box.querySelector('.tray').outerHTML = myChipsHTML(me.chips); bindBreak(); }
+  }));
+  bindBreak();
   $('#readyBtn')?.addEventListener('click', () => send({ t: 'ready', v: !me.ready }));
   bindHelp();
 }
@@ -762,6 +827,23 @@ function refreshMine() {
     const d = +col.dataset.den, left = Math.max(0, +col.dataset.n - (used[d] || 0));
     col.querySelector('.cnt').textContent = left;
     col.classList.toggle('empty', left === 0);
+  }
+}
+
+// Otomatik Call: kullanılan çipler kendi kulelerinden masaya fırlar (sonra clearThrown bahse uçurur)
+function autoChips(used) {
+  const t = $('#table').getBoundingClientRect(), b = tableBox();
+  let i = 0;
+  for (const [d] of DENOMS) for (let k = 0; k < used[d] && i < 12; k++, i++) {
+    const col = document.querySelector(`.tray .col[data-den="${d}"]`), r = col && col.getBoundingClientRect();
+    const sx = r ? r.left + r.width / 2 - t.left : b.fx + b.fw / 2, sy = r ? r.top + r.height / 2 - t.top : b.fy + b.fh;
+    const c = makeChip(d, sx, sy);
+    const tx = b.fx + b.fw / 2 + (Math.random() - .5) * b.fw * .25, ty = b.fy + b.fh * .62 + (Math.random() - .5) * b.fh * .15;
+    Object.assign(c, { x: tx, y: ty, state: 'rest', counted: true, entered: true, src: col });
+    c.el.classList.add('landed');
+    if (c.el.animate) c.el.animate([{ transform: `translate(${sx - c.R}px, ${sy - c.R}px) scale(1.1)` }, { transform: `translate(${tx - c.R}px, ${ty - c.R - 30}px) scale(1.2)`, offset: .5 }, { transform: `translate(${tx - c.R}px, ${ty - c.R}px)` }],
+      { duration: 360, delay: i * 50, easing: 'ease-out', fill: 'backwards' });
+    drawChip(c);
   }
 }
 

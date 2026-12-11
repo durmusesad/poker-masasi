@@ -153,7 +153,7 @@ export class Game {
     if (this.inBetting() && p.inHand && !p.folded) {
       p.leaving = true;
       if (this.s.toAct === p.seat) { this.act(id, 'fold'); return; }
-      p.folded = true; p.lastAction = 'Pas';
+      p.folded = true; p.lastAction = 'Fold';
       const live = this.players.filter(q => q.inHand && !q.folded);
       if (live.length === 1) this.winUncontested(live[0]);
       return;
@@ -256,18 +256,18 @@ export class Game {
     if (!p || p.id !== id) return 'Sıra sende değil.';
     const toCall = s.currentBet - p.bet;
     if (action === 'fold') {
-      p.folded = true; p.lastAction = 'Pas';
+      p.folded = true; p.lastAction = 'Fold';
     } else if (action === 'check') {
-      if (toCall > 0) return 'Kontrol edemezsin, bahis var.';
-      if (this.mustOpen()) return 'Elin ilk bahsini sen açmalısın: çip at ya da pas de.';
-      p.lastAction = 'Kontrol';
+      if (toCall > 0) return 'Check yapamazsın, bahis var.';
+      if (this.mustOpen()) return 'Elin ilk bahsini sen açmalısın: çip at ya da fold et.';
+      p.lastAction = 'Check';
     } else if (action === 'call') {
-      if (toCall <= 0) return 'Görülecek bahis yok.';
+      if (toCall <= 0) return 'Call edilecek bahis yok.';
       const a = Math.min(toCall, p.chips);
       this.put(p, a);
-      p.lastAction = p.allIn ? `All-in ${p.bet}` : `Gör ${a}`;
+      p.lastAction = p.allIn ? `All-in ${p.bet}` : `Call ${a}`;
     } else if (action === 'raise') {
-      if (p.acted) return 'Bu turda yeniden artıramazsın.';
+      if (p.acted) return 'Bu turda yeniden raise yapamazsın.';
       const maxTo = p.bet + p.chips;
       let to = Math.floor(Number(amount));
       if (!Number.isFinite(to)) return 'Geçersiz miktar.';
@@ -283,7 +283,7 @@ export class Game {
         for (const o of this.players) if (o !== p) o.acted = false;
       }
       s.currentBet = to;
-      p.lastAction = p.allIn ? `All-in ${to}` : (wasBet ? `Bahis ${to}` : `Arttır ${to}`);
+      p.lastAction = p.allIn ? `All-in ${to}` : (wasBet ? `Bet ${to}` : `Raise ${to}`);
     } else return 'Bilinmeyen hamle.';
     p.acted = true;
     this.log(`${p.name}: ${p.lastAction}`);

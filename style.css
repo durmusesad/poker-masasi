@@ -227,7 +227,11 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #e2b84a22; }
   position: absolute; transform: translate(-50%, -50%); z-index: 1;
   display: flex; align-items: center; gap: 4px;
 }
-.bet span { background: #1a0205dd; color: var(--gold); font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 10px; }
+.bet span {
+  background: #1a0205ee; color: #ffd45e; font-weight: 900; font-size: 19px; line-height: 1; padding: 5px 11px; border-radius: 14px;
+  border: 2px solid #e8c56acc; box-shadow: 0 3px 10px #000a; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000;
+}
+@media (max-width: 640px), (max-height: 520px) { .bet span { font-size: 15px; padding: 4px 8px; } }
 .bet.won span { background: #3a2f0ccc; color: #ffe28a; }
 
 /* Hamle alanı */
@@ -239,7 +243,7 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #e2b84a22; }
 .actions .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%; }
 .actions .main .btn { flex: 1; max-width: 200px; padding: .85em .5em; font-size: 16px; }
 .btn.fold { background: linear-gradient(180deg, #4e4446, #332c2e); border-color: #66585a; }
-.btn.check, .btn.call { background: linear-gradient(180deg, #b83a44, #962530); border-color: #c45a62; box-shadow: 0 3px 0 #5a121a; }
+.btn.check { background: linear-gradient(180deg, #b83a44, #962530); border-color: #c45a62; box-shadow: 0 3px 0 #5a121a; }
 .btn.raise { background: linear-gradient(180deg, #e0b94e, #c4962f); border-color: #e2c26c; color: #4a0c14; box-shadow: 0 3px 0 #8a6420; }
 #raiseRange { flex: 1; min-width: 140px; accent-color: var(--gold); padding: 0; }
 #raiseNum { width: 96px; padding: .45em .6em; }
@@ -587,3 +591,9 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .actions .main .btn.undo:disabled { opacity: .35; }
 .actions:has(#raiseBtn) .tray .col:not(.empty) { cursor: grab; }
 @media (max-width: 640px), (max-height: 520px) { .bet-guide { font-size: 11px; } }
+
+/* v23: otomatik Call, bozdurma */
+.btn.call { background: linear-gradient(180deg, #2f8f5a, #1d6b40); border-color: #5fd08f; color: #fff; box-shadow: 0 3px 0 #0f3f24; }
+.btn.call:hover { filter: brightness(1.1); }
+.bet-guide .warn { color: #ffb37a; font-weight: 700; }
+.tray .col:not(.empty) { cursor: pointer; }
