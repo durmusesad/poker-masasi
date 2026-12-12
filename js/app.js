@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=27';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=28';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 27;   // sunucudaki VERSION ile aynı olmalı
+const VER = 28;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -611,6 +611,7 @@ function renderActions() {
           <button class="btn fold" data-a="fold">Fold<small>elini bırak</small></button>
           ${L.toCall > 0
             ? `<button class="btn call" id="callBtn">${L.toCall >= mineAll ? 'All-in' : 'Call'} ${fmt(Math.min(L.toCall, mineAll))}<small>otomatik öde</small></button>`
+            : L.mustOpen ? `<button class="btn call" id="addBtn"></button>`   // açılışta check yok: yerinde çip ekleme düğmesi
             : `<button class="btn check" data-a="check" id="checkBtn">Check<small>bahis yok, geç</small></button>`}
           <button class="btn raise" id="raiseBtn" disabled></button>
           <button class="btn allin" id="allinBtn" ${L.canRaise || L.toCall >= mineAll ? '' : 'disabled'}>All-in<small>${fmt(mineAll)}</small></button>
@@ -621,6 +622,8 @@ function renderActions() {
     const decide = () => {
       const T = thrownSum, to = L.myBet + T;
       const RB = v.currentBet ? 'Raise' : 'Bet';
+      // Açılış bahsi çip sürüklemeden de konabilir: düğme en küçük bahisle hazır bekler
+      if (T === 0 && L.mustOpen) return { ok: true, a: 'raise', to: L.minTo, label: `${RB} ${fmt(L.minTo - L.myBet)}`, sub: 'bahsi koy' };
       if (T === 0) return { ok: false, label: RB, sub: 'çip sürükle' };
       if (T >= mineAll) return { ok: true, a: to <= v.currentBet ? 'call' : 'raise', to, label: `All-in ${fmt(T)}`, sub: 'tüm fişlerin' };
       if (to < v.currentBet) return { ok: false, label: `Call ${fmt(L.toCall)}`, sub: `${fmt(L.toCall - T)} daha at` };
@@ -629,6 +632,7 @@ function renderActions() {
       if (to < L.minTo) return { ok: false, label: RB, sub: `en az ${fmt(L.minTo - L.myBet)}` };
       return { ok: true, a: 'raise', to, label: `${RB} ${fmt(T)}`, sub: v.currentBet ? `toplam ${fmt(to)}` : 'bahsi koy' };
     };
+    const smallest = left => { const x = DENOMS.slice().reverse().find(([d]) => left[d] > 0); return x && x[0]; };
     const upd = () => {
       const d = decide(), b = $('#raiseBtn');
       b.disabled = !d.ok; b.classList.toggle('ready', d.ok);
@@ -636,9 +640,14 @@ function renderActions() {
       if ($('#checkBtn')) $('#checkBtn').disabled = !L.canCheck || thrownSum > 0;
       $('#undoChip').disabled = !thrownSum;
       const left = {}; for (const [dd] of DENOMS) left[dd] = myComp[dd] - landed.filter(c => c.val === dd).length;
+      if ($('#addBtn')) {
+        const d0 = smallest(left);
+        $('#addBtn').disabled = !d0;
+        $('#addBtn').innerHTML = `+${fmt(d0 || MIN_CHIP)}<small>çip ekle</small>`;
+      }
       const need = Math.min(L.toCall, mineAll) - thrownSum;
       const noChange = need > 0 && !canForm(left, need);
-      $('#betGuide').innerHTML = L.mustOpen ? `İlk bahsi sen açıyorsun: <b>çipleri masaya sürükle</b>`
+      $('#betGuide').innerHTML = L.mustOpen ? `İlk bahsi sen açıyorsun: <b>çip sürükle ya da düğmeye dokun</b>`
         : L.toCall > 0 ? `Call için <b>${fmt(L.toCall)}</b> · attığın: <b>${fmt(thrownSum)}</b>${noChange ? ` · <span class="warn">bozuk yok: büyük çipe dokun, bozdur</span>` : ''}`
         : `Bet için çip sürükle ya da <b>check</b> · attığın: <b>${fmt(thrownSum)}</b>`;
       refreshMine();
@@ -651,6 +660,11 @@ function renderActions() {
       for (const ch of landed) if (myComp[ch.val] > 0) myComp[ch.val]--;
       send({ t: 'act', a: d.a, amount: d.to });
     };
+    $('#addBtn')?.addEventListener('click', () => {
+      const left = {}; for (const [d] of DENOMS) left[d] = myComp[d] - landed.filter(c => c.val === d).length;
+      const d = smallest(left);
+      if (d && d <= mineAll - thrownSum) autoChips({ [d]: 1 }).forEach(c => throwCtx.land(c));
+    });
     // Otomatik Call: gereken miktarı çiplerinden kendisi atar (gerekirse bozdurup para üstü alır)
     $('#callBtn')?.addEventListener('click', () => {
       if (thrownSum) { while (landed.length) { const ch = landed.pop(); ch.counted = false; returnChip(ch); } thrownSum = 0; }
@@ -721,6 +735,7 @@ function renderActions() {
 let throwCtx = null;
 const thrown = [];          // masadaki/uçan çipler
 let physRaf = 0;
+const MIN_CHIP = 100;
 const CHIP_R = () => Math.max(17, Math.min(28, $('#table').clientWidth * 0.028));
 
 function tableBox() {
@@ -798,14 +813,30 @@ function bindChipDrag(src, valOf, onClick) {
       const sp = Math.hypot(vx, vy), max = 55;
       if (sp > max) { vx *= max / sp; vy *= max / sp; }
       Object.assign(c, { vx, vy, vz: Math.min(Math.hypot(vx, vy) * .35, 11), spin: (Math.random() - .5) * Math.hypot(vx, vy) * 1.5, state: 'fly' });
-      startPhys();
+      // Keçenin üstünde bırakıldıysa hemen sayılır (kayması sadece görüntü)
+      const n = feltNearest(tableBox(), c.x, c.y);
+      if (n.d < n.r - c.R * 0.9) enterFelt(c);
+      startPhys(); setTimeout(startPhys, 600);
     };
     const cleanup = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); src.classList.remove('grab'); };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
 }
 
-function startPhys() { if (!physRaf) { physLast = performance.now(); physRaf = requestAnimationFrame(physStep); } }
+// Çip keçeye girdiği an bahse eklenir (bir daha çıkamaz); fişin yetmiyorsa geri döner
+function enterFelt(c) {
+  if (c.entered) return;
+  c.entered = true;
+  if (c.counted) return;
+  if (!throwCtx || c.val > throwCtx.room()) return returnChip(c);
+  c.counted = true; c.el.classList.add('landed');
+  throwCtx.land(c);
+}
+function startPhys() {
+  // Telefon uyuyunca/uygulama değişince bekleyen kare hiç gelmeyebilir: takılı kalmışsa yeniden başlat
+  if (physRaf && performance.now() - physLast > 400) { cancelAnimationFrame(physRaf); physRaf = 0; }
+  if (!physRaf) { physLast = performance.now(); physRaf = requestAnimationFrame(physStep); }
+}
 let physLast = 0;
 function physStep(now) {
   physRaf = 0;
@@ -826,7 +857,7 @@ function physStep(now) {
     c.x += c.vx * k; c.y += c.vy * k; c.rot += c.spin * k;
     // Kenardan (deri rail) sekme
     const n = feltNearest(b, c.x, c.y), lim = n.r - c.R * 0.9;
-    if (!c.entered && n.d < lim) c.entered = true;
+    if (!c.entered && n.d < lim) { enterFelt(c); if (c.state !== 'fly') continue; }
     if (c.entered && n.d > lim) {
       c.x -= n.nx * (n.d - lim); c.y -= n.ny * (n.d - lim);
       const vn = c.vx * n.nx + c.vy * n.ny;
@@ -910,6 +941,7 @@ function refreshMine() {
 function autoChips(used) {
   const t = $('#table').getBoundingClientRect(), b = tableBox();
   let i = 0;
+  const made = [];
   for (const [d] of DENOMS) for (let k = 0; k < used[d] && i < 12; k++, i++) {
     const col = document.querySelector(`.tray .col[data-den="${d}"]`), r = col && col.getBoundingClientRect();
     const sx = r ? r.left + r.width / 2 - t.left : b.fx + b.fw / 2, sy = r ? r.top + r.height / 2 - t.top : b.fy + b.fh;
@@ -919,8 +951,9 @@ function autoChips(used) {
     c.el.classList.add('landed');
     if (c.el.animate) c.el.animate([{ transform: `translate(${sx - c.R}px, ${sy - c.R}px) scale(1.1)` }, { transform: `translate(${tx - c.R}px, ${ty - c.R - 30}px) scale(1.2)`, offset: .5 }, { transform: `translate(${tx - c.R}px, ${ty - c.R}px)` }],
       { duration: 360, delay: i * 50, easing: 'ease-out', fill: 'backwards' });
-    drawChip(c);
+    drawChip(c); made.push(c);
   }
+  return made;
 }
 
 // Tıklanan çip, yığına doğru uçar
