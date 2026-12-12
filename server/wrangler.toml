@@ -11,3 +11,7 @@ class_name = "PokerTable"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PokerTable"]
+
+# Herkesi sıfırlamak (fişler 20.500, borçlar 0): RESET sayısını artır, deploy et
+[vars]
+RESET = "0"

@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=24';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=25';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 24;   // sunucudaki VERSION ile aynı olmalı
+const VER = 25;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -878,8 +878,8 @@ function flyChip(src) {
 let pick = {};                       // seçilen çipler: değer -> adet
 const pickSum = () => compSum(pick);
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
-let bankKey = '', resetArm = 0;
-function openBank() { pick = {}; resetArm = 0; bankKey = ''; $('#bankDlg').showModal(); renderBank(); }
+let bankKey = '';
+function openBank() { pick = {}; bankKey = ''; $('#bankDlg').showModal(); renderBank(); }
 function renderBank() {
   const v = view, list = v.bank || [];
   const debtors = list.filter(a => a.debt).sort((a, b) => b.debt - a.debt);
@@ -887,7 +887,7 @@ function renderBank() {
   if ($('#bankMini').innerHTML !== mini) $('#bankMini').innerHTML = mini;
   if (!$('#bankDlg').open) return;
   const me = v.me && v.seats[v.me.seat];
-  const key = JSON.stringify([list, v.me && [v.me.canBank, v.me.isHost], me && me.chips, v.phase, pick, resetArm]);
+  const key = JSON.stringify([list, v.me && v.me.canBank, me && me.chips, v.phase, pick]);
   if (key === bankKey) return;
   bankKey = key;
   $('#bankRows').innerHTML = list.map(a => `<tr class="${a.isMe ? 'mine' : ''}${a.seated ? '' : ' away'}">
@@ -909,10 +909,6 @@ function renderBank() {
     : sum > v.me.maxCredit ? `Tek seferde en fazla ${fmt(v.me.maxCredit)} çekebilirsin.`
     : debt ? `Borcun ${fmt(debt)}. Çip seçip borcunu da ödeyebilirsin.`
     : 'İstediğin çiplere dokun. Çektiğin kadar borç yazılır, herkes görür.';
-  const r = $('#bankReset');
-  r.hidden = !(v.me && v.me.isHost);
-  r.disabled = !['waiting', 'handover'].includes(v.phase);
-  r.textContent = resetArm ? 'Emin misin? Herkes başa döner' : 'Herkesi sıfırla';
 }
 function bankDo(op) {
   const cnt = { ...pick }, sum = pickSum(), sign = op === 'draw' ? 1 : -1;
@@ -948,10 +944,6 @@ $('#bankPick').addEventListener('keydown', e => {
 $('#bankClear').onclick = () => { pick = {}; renderBank(); };
 $('#bankDraw').onclick = () => bankDo('draw');
 $('#bankPay').onclick = () => bankDo('pay');
-$('#bankReset').onclick = () => {
-  if (!resetArm) { resetArm = 1; renderBank(); return; }
-  resetArm = 0; send({ t: 'bankreset' }); renderBank();
-};
 
 function bindHelp() { $('#helpBtn')?.addEventListener('click', () => $('#helpDlg').showModal()); }
 

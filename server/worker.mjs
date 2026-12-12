@@ -2,7 +2,7 @@
 // Tek masa: oyun motoru burada çalışır, oyuncular WebSocket ile bağlanır.
 import { Game } from '../js/engine.js';
 
-const VERSION = 24;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
+const VERSION = 25;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
 const OFF_LIMIT = 10e3;             // sadece sunucu yeniden başlayınca: oyuncuların geri bağlanma payı
 const SILENT_LIMIT = 12e3;          // bu kadar süre ses vermeyen bağlantı kopmuş sayılır (nabız 4 sn'de bir)
 const ORIGINS = ['https://durmusesad.github.io', 'http://localhost:8765'];
@@ -18,7 +18,7 @@ export default {
 };
 
 export class PokerTable {
-  constructor(ctx) {
+  constructor(ctx, env) {
     this.ctx = ctx;
     this.conns = new Map();         // ws -> oyuncu id (oturmamış izleyiciler de)
     this.names = new Map();         // id -> ad (koltuk seçince kullanılır)
@@ -29,6 +29,13 @@ export class PokerTable {
     ctx.blockConcurrencyWhile(async () => {
       let s = await ctx.storage.get('s');
       if (s && s.settings.bb < 100) s = null;   // eski (5-100'lük çip) masa: yeni çiplerle sıfırdan
+      // Herkesi sıfırlama siteden yapılamaz: wrangler.toml'daki RESET artırılıp deploy edilince bir kez çalışır
+      const reset = String(env.RESET ?? '0');
+      if (String((await ctx.storage.get('reset')) ?? '0') !== reset) {
+        s = null;
+        await ctx.storage.delete('s');
+        await ctx.storage.put('reset', reset);
+      }
       this.game = new Game(s || null);
       if (this.game.s.phase === 'waiting') for (const p of this.game.players) p.ready = false;
       // Sunucu yeniden başladıysa herkes bağlantısız sayılır, geri gelince devam eder
@@ -121,7 +128,6 @@ export class PokerTable {
       case 'ready': g.setReady(id, m.v); break;
       case 'act': err = g.act(id, m.a, m.amount); break;
       case 'bank': err = g.bank(id, m.op, m.cnt); break;
-      case 'bankreset': if (isHost) err = g.resetBank(); break;
       case 'sit': g.setSitOut(id, !!m.out); break;
       case 'leave': g.removePlayer(id); break;
       case 'chat': err = g.addChat(id, m.text); break;

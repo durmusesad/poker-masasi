@@ -183,14 +183,6 @@ export class Game {
     } else return 'Bilinmeyen işlem.';
     return null;
   }
-  // Yeni gece: borçlar silinir, herkes başlangıç fişine döner
-  resetBank() {
-    if (this.inBetting()) return 'El bitince sıfırlayabilirsin.';
-    this.s.bank = {};
-    for (const p of this.players) { p.chips = this.s.settings.startChips; this.account(p); }
-    this.log('Banka sıfırlandı.');
-    return null;
-  }
   // Herkesin gördüğü defter (kimlikler gizli kalır)
   ledger(id) {
     const live = this.inBetting();
