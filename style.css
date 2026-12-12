@@ -597,3 +597,61 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .btn.call:hover { filter: brightness(1.1); }
 .bet-guide .warn { color: #ffb37a; font-weight: 700; }
 .tray .col:not(.empty) { cursor: pointer; }
+
+/* ---------- v24: banka ---------- */
+.vault {
+  appearance: none; font: inherit; color: var(--text); text-align: left; cursor: pointer;
+  position: fixed; left: 14px; top: 52px; z-index: 12; width: 164px; padding: 10px 12px;
+  display: grid; grid-template-columns: 34px 1fr; align-items: center; column-gap: 10px; row-gap: 8px;
+  background: linear-gradient(180deg, #3a0c14, #1c0509); border: 1.5px solid #c9a050; border-radius: 12px; box-shadow: 0 8px 20px #0008;
+}
+.vault:hover { background: linear-gradient(180deg, #4a1019, #24070c); }
+.vault:focus-visible, .bank-pick .col:focus-visible { outline: 3px solid #fff3d6; outline-offset: 2px; }
+.vault svg { width: 34px; fill: var(--gold); }
+.vault strong { font-size: 17px; font-weight: 800; color: var(--gold); }
+.vault-list { grid-column: 1 / -1; display: grid; gap: 3px; font-size: 12px; border-top: 1px solid #5a1520; padding-top: 7px; }
+.vault-list span { display: flex; justify-content: space-between; gap: 8px; }
+.vault-list i { font-style: normal; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-list b { color: #ffb37a; font-variant-numeric: tabular-nums; }
+.debt { font-size: 11px; line-height: 1.2; font-weight: 700; color: #ffb37a; white-space: nowrap; }
+.seat.winner .debt { color: #6a0010; }
+
+#bankDlg { width: min(460px, 94vw); max-height: 94dvh; overflow: auto; }
+.bank-pick { display: flex; justify-content: space-between; gap: 8px; padding: 12px 14px; border-radius: 40px;
+  background: radial-gradient(ellipse at 50% 0%, #3a0c14, #1a0408); border: 1px solid #5a1520; }
+.bank-pick .col { appearance: none; border: 0; background: none; padding: 0; position: relative; cursor: pointer; border-radius: 50%; touch-action: manipulation; }
+.bank-pick .col:active .tchip-top { transform: scale(.92); }
+.bank-pick .col:disabled { opacity: .35; cursor: default; }
+.bank-pick .tchip-top { --s: 52px; border-width: 4px; font-size: 13px; }
+.bank-pick .tchip-top i.lg { font-size: 11px; }
+.bank-pick .cnt { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px;
+  display: grid; place-items: center; font: 800 12px/1 system-ui, sans-serif; background: #fff3d6; color: #3a0a10; }
+.bank-sum { display: flex; align-items: center; gap: 10px; }
+.bank-sum span { color: var(--muted); font-size: 14px; }
+.bank-sum b { flex: 1; font-size: 28px; line-height: 1.1; color: var(--gold); font-variant-numeric: tabular-nums; }
+.settings .bank-go { margin: 0 0 4px; }
+.bank-go .btn { flex: 1; }
+.bank-book { max-height: 34dvh; overflow: auto; border-top: 1px solid var(--line); }
+.bank-book table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.bank-book th { font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 4px 4px; }
+.bank-book td { padding: 6px 4px; border-top: 1px solid #5a152088; }
+.bank-book th:not(:first-child), .bank-book td:not(:first-child) { text-align: right; }
+.bank-book td small { color: var(--muted); margin-left: 6px; }
+.bank-book .mine td:first-child { color: var(--gold); font-weight: 700; }
+.bank-book .away { opacity: .7; }
+.bank-book .owe { color: #ffb37a; font-weight: 700; }
+.bank-book .up { color: #7fd99a; } .bank-book .down { color: #ff9a8f; }
+.tchip.bankfly { position: fixed; left: 0; top: 0; width: 40px; height: 40px; z-index: 60; pointer-events: none; }
+/* Dar ekran: banka üst çubukta düğme olur, borçlar oyuncu plakasında ve pencerede görünür */
+@media (max-width: 1000px), (max-height: 520px) {
+  .vault { position: static; width: auto; padding: 4px 9px; grid-template-columns: 18px auto; column-gap: 6px; border-radius: 10px; box-shadow: none; }
+  .vault svg { width: 18px; } .vault strong { font-size: 13px; } .vault-list { display: none; }
+}
+@media (max-width: 640px) {
+  .bank-pick { padding: 10px; } .bank-pick .tchip-top { --s: 46px; }
+  .debt { font-size: 10px; }
+}
+.bank-book th:first-child { text-align: left; }
+.ch { white-space: nowrap; }
+@media (max-width: 640px) { .ch::before { display: none; } .seated .brand em { display: none; } }
+@media (max-height: 520px) and (min-width: 641px) { .stand-btn { top: auto; bottom: 6px; left: 100px; right: auto; } }

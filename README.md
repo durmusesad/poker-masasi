@@ -10,6 +10,8 @@ Arkadaşlarla tarayıcıdan, kayıt olmadan Texas Hold'em (sanal fiş, gerçek p
   Her oyuncuya sadece kendi kartları gönderilir.
 - Masa sahibinin sekmesi kapanırsa oyun durur; aynı tarayıcıdan "Önceki masanı geri aç" ile kaldığı yerden devam edilir.
 
+- Banka: kalkan ya da sayfayı yenileyen oyuncunun fişi sunucuda durur. Fiş yetmeyince bankadan çip katlarıyla kredi çekilir, borç herkese açık yazılır.
+
 ## Dosyalar
 - `js/engine.js` — oyun kuralları (kör, bahis turları, yan potlar, el değerlendirme)
 - `js/app.js` — bağlantı ve arayüz

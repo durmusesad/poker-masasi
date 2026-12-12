@@ -3,6 +3,8 @@ export const RANKS = '23456789TJQKA';
 const SUITS = 'shdc';
 export const MAX_SEATS = 5;
 export const MIN_BET = 100;   // en küçük çip: en küçük bahis/arttırma
+const CHIPS = [100, 200, 500, 1000, 2000];
+const MAX_CREDIT = 100000;   // tek seferde çekilebilecek en fazla kredi
 const HAND_NAMES = ['Yüksek Kart', 'Bir Çift', 'İki Çift', 'Üçlü', 'Kent', 'Renk', 'Full House', 'Kare', 'Sıralı Renk'];
 const BETTING = ['preflop', 'flop', 'turn', 'river'];
 
@@ -80,6 +82,8 @@ export class Game {
     };
     this.s.chat ||= [];
     this.s.chatNo ||= 0;
+    this.s.bank ||= {};   // id -> { name, start, debt, chips, seen }: masadan kalksa da fişi ve borcu durur
+    for (const p of this.players) this.account(p);
   }
 
   addChat(id, text) {
@@ -123,13 +127,78 @@ export class Game {
     if (seat < 0) seat = this.s.seats.findIndex(x => !x);
     if (!(seat >= 0 && seat < MAX_SEATS) || this.s.seats[seat]) return null;
     p = {
-      id, name, seat, chips: this.s.settings.startChips, hole: [], folded: false, allIn: false,
+      id, name, seat, chips: this.s.bank[id] ? this.s.bank[id].chips : this.s.settings.startChips, hole: [], folded: false, allIn: false,
       bet: 0, contrib: 0, acted: false, inHand: false, connected: true, sitOut: false,
       lastAction: '', leaving: false, shown: false, ready: false,
     };
     this.s.seats[seat] = p;
+    this.account(p);
     this.log(`${name} masaya oturdu.`);
     return p;
+  }
+
+  // ---------- Banka ----------
+  // Net durum = elindeki fiş - borç - başlangıç fişi
+  account(p) {
+    const start = this.s.settings.startChips;
+    return (this.s.bank[p.id] ||= { name: p.name, start, debt: 0, chips: start, seen: Date.now() });
+  }
+  // Koltuğu boşalt; fişi hesabında kalır, geri oturunca aynı fişle devam eder
+  unseat(p) {
+    const a = this.account(p);
+    Object.assign(a, { name: p.name, chips: p.chips, seen: Date.now() });
+    this.s.seats[p.seat] = null;
+    // Hiç kazanıp kaybetmemiş ve borcu olmayanı tutmaya gerek yok; defter en fazla 60 kişi
+    if (p.bot || (!a.debt && a.chips === a.start)) delete this.s.bank[p.id];
+    const away = Object.keys(this.s.bank).filter(id => !this.find(id));
+    if (away.length > 60) delete this.s.bank[away.sort((x, y) => this.s.bank[x].seen - this.s.bank[y].seen)[0]];
+    this.log(`${p.name} masadan kalktı.`);
+  }
+  // El oynarken kasaya gidilmez (fold ettiysen serbest)
+  canBank(p) { return !p.leaving && !(this.inBetting() && p.inHand && !p.folded); }
+  // Miktar sadece çip adetleriyle gelir: { 2000: 1, 500: 3 }
+  chipSum(cnt) {
+    let t = 0;
+    for (const [d, n] of Object.entries(cnt && typeof cnt === 'object' ? cnt : {})) {
+      if (!CHIPS.includes(+d) || !Number.isInteger(n) || n < 0 || n > 1000) return 0;
+      t += +d * n;
+    }
+    return t;
+  }
+  bank(id, op, cnt) {
+    const p = this.find(id);
+    if (!p) return 'Önce bir koltuğa otur.';
+    if (!this.canBank(p)) return 'El bitince bankaya gidebilirsin.';
+    const amt = this.chipSum(cnt), a = this.account(p);
+    if (!amt) return 'Önce çip seç.';
+    if (op === 'draw') {
+      if (amt > MAX_CREDIT) return `Tek seferde en fazla ${MAX_CREDIT} çekebilirsin.`;
+      p.chips += amt; a.debt += amt;
+      this.log(`${p.name} bankadan ${amt} kredi çekti.`);
+    } else if (op === 'pay') {
+      if (amt > a.debt) return 'Borcundan fazlasını ödeyemezsin.';
+      if (amt > p.chips) return 'O kadar fişin yok.';
+      p.chips -= amt; a.debt -= amt;
+      this.log(`${p.name} bankaya ${amt} ödedi.`);
+    } else return 'Bilinmeyen işlem.';
+    return null;
+  }
+  // Yeni gece: borçlar silinir, herkes başlangıç fişine döner
+  resetBank() {
+    if (this.inBetting()) return 'El bitince sıfırlayabilirsin.';
+    this.s.bank = {};
+    for (const p of this.players) { p.chips = this.s.settings.startChips; this.account(p); }
+    this.log('Banka sıfırlandı.');
+    return null;
+  }
+  // Herkesin gördüğü defter (kimlikler gizli kalır)
+  ledger(id) {
+    const live = this.inBetting();
+    return Object.entries(this.s.bank).map(([k, a]) => {
+      const p = this.find(k);
+      const chips = p ? p.chips + (live ? p.contrib : 0) : a.chips;
+      return { name: p ? p.name : a.name, seated: !!p, isMe: k === id, debt: a.debt, chips, net: chips - a.debt - a.start };
+    }).sort((x, y) => y.net - x.net);
   }
 
   addBot() {
@@ -160,8 +229,7 @@ export class Game {
     }
     // El oynanırken (bahis dışı ara anlarda) kalkış el sonuna kalır; sonuç ekranında ve beklemede hemen kalkar
     if (p.inHand && this.inBetting()) { p.leaving = true; return; }
-    this.s.seats[p.seat] = null;
-    this.log(`${p.name} masadan kalktı.`);
+    this.unseat(p);
   }
 
   setReady(id, v) {
@@ -355,20 +423,11 @@ export class Game {
     s.currentBet = 0;
     for (const p of this.players) {
       p.bet = 0;
-      if (p.leaving) { s.seats[p.seat] = null; this.log(`${p.name} masadan kalktı.`); }
+      if (p.leaving) this.unseat(p);
       else if (p.chips === 0 && p.inHand) this.log(`${p.name} fişlerini bitirdi.`);
       if (p.bot && p.chips === 0 && s.seats[p.seat]) { p.chips = s.settings.startChips; this.log(`${p.name} yeniden ${p.chips} fiş aldı.`); }
     }
     s.nextHandAt = Date.now() + delay;
-  }
-
-  rebuy(id) {
-    const p = this.find(id);
-    if (!p || p.chips > 0) return 'Fişin bitmeden yeniden alamazsın.';
-    if (this.inBetting() && p.inHand && !p.folded) return 'El bitince alabilirsin.';
-    p.chips = this.s.settings.startChips;
-    this.log(`${p.name} yeniden ${p.chips} fiş aldı.`);
-    return null;
   }
 
   setSitOut(id, v) {
@@ -402,7 +461,7 @@ export class Game {
     // Her el sonunda masa temizlenir; yeni el herkes yeniden "Hazırım" deyince başlar
     if (s.phase === 'handover' && now > s.nextHandAt) {
       s.phase = 'waiting'; s.board = []; s.result = null; s.currentBet = 0; s.toAct = -1;
-      for (const p of this.players) if (p.leaving) { s.seats[p.seat] = null; this.log(`${p.name} masadan kalktı.`); }
+      for (const p of this.players) if (p.leaving) this.unseat(p);
       for (const p of this.players) Object.assign(p, { hole: [], bet: 0, contrib: 0, inHand: false, folded: false, allIn: false, lastAction: '', shown: false, ready: false });
       return true;
     }
@@ -425,14 +484,15 @@ export class Game {
       seats: s.seats.map(p => p && {
         seat: p.seat, name: p.name, chips: p.chips, bet: p.bet, folded: p.folded, allIn: p.allIn,
         inHand: p.inHand, connected: p.connected, sitOut: p.sitOut, lastAction: p.lastAction, ready: !!p.ready,
-        isMe: p.id === id, isHost: p.id === s.hostId, isBot: !!p.bot,
+        debt: this.account(p).debt, isMe: p.id === id, isHost: p.id === s.hostId, isBot: !!p.bot,
         hole: p.id === id || (reveal && p.shown) ? p.hole : null,
         cardCount: p.inHand && !p.folded ? p.hole.length : 0,
       }),
+      bank: this.ledger(id),
       me: null,
     };
     if (me) {
-      v.me = { seat: me.seat, isHost: id === s.hostId, sitOut: me.sitOut, legal: null };
+      v.me = { seat: me.seat, isHost: id === s.hostId, sitOut: me.sitOut, canBank: this.canBank(me), maxCredit: MAX_CREDIT, legal: null };
       if (this.inBetting() && s.toAct === me.seat) {
         const toCall = Math.min(s.currentBet - me.bet, me.chips);
         const maxTo = me.bet + me.chips;

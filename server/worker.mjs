@@ -2,7 +2,7 @@
 // Tek masa: oyun motoru burada çalışır, oyuncular WebSocket ile bağlanır.
 import { Game } from '../js/engine.js';
 
-const VERSION = 23;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
+const VERSION = 24;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
 const OFF_LIMIT = 10e3;             // sadece sunucu yeniden başlayınca: oyuncuların geri bağlanma payı
 const SILENT_LIMIT = 12e3;          // bu kadar süre ses vermeyen bağlantı kopmuş sayılır (nabız 4 sn'de bir)
 const ORIGINS = ['https://durmusesad.github.io', 'http://localhost:8765'];
@@ -120,7 +120,8 @@ export class PokerTable {
       case 'stand': g.removePlayer(id); break;
       case 'ready': g.setReady(id, m.v); break;
       case 'act': err = g.act(id, m.a, m.amount); break;
-      case 'rebuy': err = g.rebuy(id); break;
+      case 'bank': err = g.bank(id, m.op, m.cnt); break;
+      case 'bankreset': if (isHost) err = g.resetBank(); break;
       case 'sit': g.setSitOut(id, !!m.out); break;
       case 'leave': g.removePlayer(id); break;
       case 'chat': err = g.addChat(id, m.text); break;
@@ -161,11 +162,11 @@ export class PokerTable {
     for (const p of g.players) {
       if (p.connected || !p.offAt || now - p.offAt <= OFF_LIMIT) continue;
       // Takılı kalmış "kalkıyor" işaretli oyuncu: el oynanmıyorsa doğrudan kaldır
-      if (p.leaving) { if (!g.inBetting()) { g.s.seats[p.seat] = null; g.log(`${p.name} masadan kalktı.`); ch = true; } }
+      if (p.leaving) { if (!g.inBetting()) { g.unseat(p); ch = true; } }
       else { g.removePlayer(p.id); ch = true; }
     }
-    // Masada kimse kalmadıysa yeni masa
-    if (!g.players.length && g.s.handNo) { this.game = new Game(); ch = true; }
+    // Masada kimse kalmadıysa yeni masa (bankadaki fişler ve borçlar durur)
+    if (!g.players.length && g.s.handNo) { const { bank } = g.s; this.game = new Game(); this.game.s.bank = bank; ch = true; }
     if (ch) this.broadcast();
     // Kimse bağlı değilse ve masa boşsa zamanlayıcıyı durdur (Durable Object uyuyabilsin)
     if (!this.conns.size && !this.game.players.some(p => p.offAt && now - p.offAt <= OFF_LIMIT)) this.stop();

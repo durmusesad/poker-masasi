@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=23';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=24';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 23;   // sunucudaki VERSION ile aynı olmalı
+const VER = 24;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -93,7 +93,7 @@ function connect() {
     if (m.t === 'state') {
       if (!joined) { joined = true; setBusy(false); lobbyMsg(''); showGame(); }
       banner(''); view = m.v; viewAt = Date.now(); render();
-    } else if (m.t === 'err') toast(m.msg);
+    } else if (m.t === 'err') { bankMove = null; toast(m.msg); }
     else if (m.t === 'full') { stopped = true; w.close(); setBusy(false); mode = null; lobbyMsg('Masa dolu (en fazla 5 kişi). Biri kalkınca tekrar dene.'); }
     else if (m.t === 'kicked') { stopped = true; toast('Masadan çıkarıldın.', 5000); setTimeout(() => location.reload(), 1500); }
     else if (m.t === 'replaced') { stopped = true; banner('Masa başka bir sekmede açıldı. Buradan devam etmek için sayfayı yenile.'); }
@@ -148,6 +148,7 @@ function chipsHTML(n, max = 6) {
 // Oyuncunun kendi çipleri: her değerden tek çip (üstten), köşesinde adet
 // Elindeki çiplerin dökümü (istemcide tutulur): bozdurunca/ödeyince değişir, toplam sunucuyla uyumlu kalır
 let myComp = null;
+let bankMove = null;   // sunucudan onayı beklenen banka işlemi
 const compSum = c => DENOMS.reduce((a, [d]) => a + d * (c[d] || 0), 0);
 // Döküme göre ödeme: önce büyükten küçüğe tam öder; yetmezse daha büyük bir çipi verip para üstünü alır
 function payFrom(comp, amt) {
@@ -166,6 +167,12 @@ function payFrom(comp, amt) {
 function syncComp(total) {
   if (!myComp) { myComp = breakdown(total, START_SET); return myComp; }
   const cur = compSum(myComp);
+  // Bankadan seçilen çipler aynen gelir / ödenenler aynen gider
+  if (bankMove && total - cur === bankMove.sum) {
+    const next = Object.fromEntries(DENOMS.map(([d]) => [d, myComp[d] + bankMove.sign * (bankMove.cnt[d] || 0)]));
+    bankMove = null;
+    if (Object.values(next).every(n => n >= 0)) return (myComp = next);
+  }
   if (total > cur) { const add = breakdown(total - cur); for (const [d] of DENOMS) myComp[d] += add[d]; }
   else if (total < cur) { const r = payFrom(myComp, cur - total); myComp = r ? r.comp : breakdown(total, START_SET); }
   return myComp;
@@ -377,6 +384,7 @@ function render() {
           <div class="info2">
             <div class="nm">${esc(p.name)}</div>
             <div class="ch">${fmt(p.chips)}</div>
+            ${p.debt ? `<div class="debt">Borç ${fmt(p.debt)}</div>` : ''}
           </div>
           ${status ? `<div class="st">${status}</div>` : ''}
           ${turn ? '<div class="timer"><i></i></div>' : ''}
@@ -400,6 +408,7 @@ function render() {
 
   renderActions();
   renderChat();
+  renderBank();
   tickTimer();
 }
 
@@ -618,7 +627,7 @@ function renderActions() {
   let info = '';
   if (v.phase === 'waiting') {
     const seated = v.seats.filter(p => p && p.connected && !p.sitOut);
-    info = me.ready
+    info = me.chips === 0 ? '' : me.ready
       ? `<button class="btn ready on big" id="readyBtn">✓ Hazırsın<small>vazgeçmek için tıkla</small></button>`
       : `<button class="btn primary big" id="readyBtn">Hazırım</button>`;
     info += `<div class="info">${seated.length < 2 ? 'Oyun için en az 2 kişi gerekli.' : `${seated.filter(p => p.ready).length}/${seated.length} kişi hazır · herkes hazır olunca başlar`}</div>`;
@@ -628,10 +637,10 @@ function renderActions() {
     const t = v.seats[v.toAct];
     info = `<div class="info">${me.inHand && !me.folded ? '' : (me.inHand ? 'Fold ettin · ' : 'Sonraki eli bekliyorsun · ')}Sıra: <b>${t ? esc(t.name) : ''}</b></div>`;
   }
-  const rebuy = me.chips === 0 && !(me.inHand && !me.folded && v.phase !== 'handover' && v.phase !== 'waiting')
-    ? '<button class="btn primary" id="rebuyBtn">Yeniden fiş al</button>' : '';
+  const rebuy = me.chips === 0 && v.me.canBank
+    ? '<button class="btn primary big" id="rebuyBtn">Bankadan kredi çek</button>' : '';
   box.innerHTML = `<div class="act-l">${mine}${hint}</div>` + (info || rebuy ? `<div class="act-r">${info}${rebuy}</div>` : '');
-  $('#rebuyBtn')?.addEventListener('click', () => send({ t: 'rebuy' }));
+  $('#rebuyBtn')?.addEventListener('click', openBank);
   const bindBreak = () => box.querySelectorAll('.tray .col[data-den]').forEach(c => c.addEventListener('click', () => {
     if (breakChip(+c.dataset.den, +c.dataset.n)) { box.querySelector('.tray').outerHTML = myChipsHTML(me.chips); bindBreak(); }
   }));
@@ -864,6 +873,85 @@ function flyChip(src) {
   ], { duration: 420, easing: 'cubic-bezier(.3,.6,.4,1)' }).onfinish = () => c.remove();
   pile.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: 250, delay: 380 });
 }
+
+// ---------- Banka: kredi çek / borç öde, herkesin borcu açık ----------
+let pick = {};                       // seçilen çipler: değer -> adet
+const pickSum = () => compSum(pick);
+const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+let bankKey = '', resetArm = 0;
+function openBank() { pick = {}; resetArm = 0; bankKey = ''; $('#bankDlg').showModal(); renderBank(); }
+function renderBank() {
+  const v = view, list = v.bank || [];
+  const debtors = list.filter(a => a.debt).sort((a, b) => b.debt - a.debt);
+  const mini = debtors.slice(0, 5).map(a => `<span><i>${esc(a.name)}</i><b>${fmt(a.debt)}</b></span>`).join('') || '<span><i>Kimsenin borcu yok</i></span>';
+  if ($('#bankMini').innerHTML !== mini) $('#bankMini').innerHTML = mini;
+  if (!$('#bankDlg').open) return;
+  const me = v.me && v.seats[v.me.seat];
+  const key = JSON.stringify([list, v.me && [v.me.canBank, v.me.isHost], me && me.chips, v.phase, pick, resetArm]);
+  if (key === bankKey) return;
+  bankKey = key;
+  $('#bankRows').innerHTML = list.map(a => `<tr class="${a.isMe ? 'mine' : ''}${a.seated ? '' : ' away'}">
+      <td>${esc(a.name)}${a.seated ? '' : '<small>kalktı</small>'}</td><td class="${a.debt ? 'owe' : ''}">${fmt(a.debt)}</td><td>${fmt(a.chips)}</td>
+      <td class="${a.net > 0 ? 'up' : a.net < 0 ? 'down' : ''}">${signed(a.net)}</td></tr>`).join('')
+    || '<tr><td colspan="4">Henüz kimse oturmadı.</td></tr>';
+  const sum = pickSum(), ok = !!(me && v.me.canBank);
+  $('#bankPick').innerHTML = DENOMS.slice().reverse().map(([d, c]) =>
+    `<button type="button" class="col" data-den="${d}" style="--c:${c}" ${ok ? '' : 'disabled'} aria-label="${fmt(d)}'lik çip ekle, seçili ${pick[d] || 0}">
+       <span class="tchip-top"><span>${chipLabel(d)}</span></span>${pick[d] ? `<b class="cnt">${pick[d]}</b>` : ''}</button>`).join('');
+  $('#bankSum').textContent = fmt(sum);
+  $('#bankClear').disabled = !sum;
+  const debt = me ? me.debt : 0;
+  $('#bankDraw').disabled = !ok || !sum || sum > v.me.maxCredit;
+  $('#bankPay').disabled = !ok || !sum || sum > debt || sum > me.chips;
+  $('#bankPay').hidden = !debt;
+  $('#bankNote').textContent = !me ? 'Kredi çekmek için önce bir koltuğa otur.'
+    : !ok ? 'Elin sürüyor. El bitince ya da fold edince bankaya gelebilirsin.'
+    : sum > v.me.maxCredit ? `Tek seferde en fazla ${fmt(v.me.maxCredit)} çekebilirsin.`
+    : debt ? `Borcun ${fmt(debt)}. Çip seçip borcunu da ödeyebilirsin.`
+    : 'İstediğin çiplere dokun. Çektiğin kadar borç yazılır, herkes görür.';
+  const r = $('#bankReset');
+  r.hidden = !(v.me && v.me.isHost);
+  r.disabled = !['waiting', 'handover'].includes(v.phase);
+  r.textContent = resetArm ? 'Emin misin? Herkes başa döner' : 'Herkesi sıfırla';
+}
+function bankDo(op) {
+  const cnt = { ...pick }, sum = pickSum(), sign = op === 'draw' ? 1 : -1;
+  if (!sum) return;
+  bankMove = { cnt, sign, sum: sign * sum };
+  send({ t: 'bank', op, cnt });
+  $('#bankDlg').close();
+  bankFly(cnt, sign);
+}
+// Çipler bankadan önüne (ya da önünden bankaya) uçar
+function bankFly(cnt, sign) {
+  const mid = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const tray = $('.tray'); if (!tray || !tray.animate) return;
+  const A = mid($('#bankBtn')), B = mid(tray), [f, t] = sign > 0 ? [A, B] : [B, A];
+  let i = 0;
+  for (const [d, c] of DENOMS) for (let k = 0; k < (cnt[d] || 0) && i < 12; k++, i++) {
+    const el = document.createElement('div');
+    el.className = 'tchip bankfly'; el.style.setProperty('--c', c); el.innerHTML = `<span>${chipLabel(d)}</span>`;
+    document.body.append(el);
+    const at = (p, s) => `translate(${p[0] - 20}px, ${p[1] - 20}px) scale(${s})`;
+    el.animate([{ transform: at(f, .6), opacity: 0 }, { opacity: 1, offset: .15 }, { transform: at(t, 1), opacity: 1 }],
+      { duration: 620, delay: i * 55, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'backwards' }).onfinish = () => el.remove();
+  }
+}
+$('#bankBtn').onclick = openBank;
+// pointerdown: telefonda peş peşe hızlı dokunuşlar da sayılsın (çift dokunuş engeli click'i yutuyor)
+const addPick = e => { const b = e.target.closest('[data-den]'); if (!b || b.disabled) return; pick[b.dataset.den] = (pick[b.dataset.den] || 0) + 1; renderBank(); };
+$('#bankPick').addEventListener('pointerdown', e => { if (e.button === 0) addPick(e); });
+$('#bankPick').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault(); const d = e.target.dataset.den; addPick(e); $(`#bankPick [data-den="${d}"]`)?.focus();
+});
+$('#bankClear').onclick = () => { pick = {}; renderBank(); };
+$('#bankDraw').onclick = () => bankDo('draw');
+$('#bankPay').onclick = () => bankDo('pay');
+$('#bankReset').onclick = () => {
+  if (!resetArm) { resetArm = 1; renderBank(); return; }
+  resetArm = 0; send({ t: 'bankreset' }); renderBank();
+};
 
 function bindHelp() { $('#helpBtn')?.addEventListener('click', () => $('#helpDlg').showModal()); }
 
