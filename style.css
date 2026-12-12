@@ -662,3 +662,9 @@ html, body { background-color: var(--bg); }
 .emo { font-style: normal; }
 .seat.winner .st { color: #4a0c14; font-weight: 700; }
 @media (max-height: 520px) and (min-width: 641px) { .stand-btn { left: 130px; } }
+
+/* v27: All-in */
+.btn.allin { background: linear-gradient(180deg, #2a2a30, #121216); border-color: #d4ac4a; color: #f0cf78; box-shadow: 0 3px 0 #000; }
+.btn.allin.sure { background: linear-gradient(180deg, #e0392f, #a81c16); border-color: #ff9a8f; color: #fff; }
+.btn.allin:disabled { opacity: .4; }
+.actions .btn { touch-action: manipulation; }

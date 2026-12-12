@@ -112,3 +112,11 @@ body:not(.seated) .actions { height: 46px; }
 .pot, .board { flex: none; }
 .bet .flat i { margin-left: -12px; }
 .table:has(.deck:not([hidden])) .logo { display: none; }
+
+/* v27: dört ana düğme yan yana; geri al, çip atınca yazının yanında belirir */
+.act-r { position: relative; }
+.actions .main .btn { font-size: 14px; white-space: nowrap; }
+.actions .main .btn.undo { position: absolute; right: 0; top: -22px; height: 40px; width: 74px; max-width: none; flex: none; flex-direction: row; gap: 4px; font-size: 14px; }
+.actions .main .btn.undo:disabled { display: none; }
+.act-r:has(.undo:not(:disabled)) .bet-guide { padding-right: 78px; }
+html, body { position: fixed; inset: 0; width: 100%; }

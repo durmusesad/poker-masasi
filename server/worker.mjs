@@ -2,7 +2,7 @@
 // Tek masa: oyun motoru burada çalışır, oyuncular WebSocket ile bağlanır.
 import { Game } from '../js/engine.js';
 
-const VERSION = 26;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
+const VERSION = 27;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
 const OFF_LIMIT = 10e3;             // sadece sunucu yeniden başlayınca: oyuncuların geri bağlanma payı
 const SILENT_LIMIT = 12e3;          // bu kadar süre ses vermeyen bağlantı kopmuş sayılır (nabız 4 sn'de bir)
 const ORIGINS = ['https://durmusesad.github.io', 'http://localhost:8765'];
@@ -113,6 +113,7 @@ export class PokerTable {
     }
     const id = this.conns.get(ws);
     if (!id) return;
+    if (m.t === 'log') { console.log('istemci:', String(m.msg || '').slice(0, 500)); return; }
     let err = null;
     const isHost = id === g.s.hostId;
     switch (m.t) {

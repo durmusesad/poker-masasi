@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=26';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=27';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 26;   // sunucudaki VERSION ile aynı olmalı
+const VER = 27;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -59,7 +59,7 @@ $('#nameIn').value = localStorage.getItem('pk_name') || '';
 if (location.search) history.replaceState(null, '', location.pathname);
 $('#enterBtn').onclick = () => {
   const n = getName(); if (!n) return;
-  myName = n; setBusy(true); lobbyMsg('Masaya bağlanılıyor…');
+  $('#nameIn').blur(); myName = n; setBusy(true); lobbyMsg('Masaya bağlanılıyor…');
   if (bc) bc.postMessage({ q: 'kim', token });
   setTimeout(() => { ensureOwnToken(); wsTries = 0; stopped = false; connect(); }, bc ? 250 : 0);
 };
@@ -68,6 +68,11 @@ $('#nameIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enter
 function showGame() { $('#lobby').hidden = true; $('#game').hidden = false; fitTable(); }
 
 // ---------- Sunucu bağlantısı ----------
+let lastMsg = 0;
+// Telefonda bağlantı bazen "açık" görünür ama ölüdür: eskisini bırak, hemen yenisini kur (koltuk korunur)
+function reconnect() {
+  wsTries = 0; connect();   // eskisini sunucu, yenisi katılınca kapatır (önce kapatırsak koltuk gider)
+}
 function connect() {
   mode = 'ws';
   const w = new WebSocket(SERVER);
@@ -78,9 +83,16 @@ function connect() {
   w.onopen = () => {
     clearTimeout(failT); wsTries = 0; w.send(JSON.stringify({ t: 'join', id: token, name: myName }));
     // Nabız: sunucu sessiz kalan bağlantıyı kopmuş sayar
-    const hb = setInterval(() => { if (w.readyState === 1) w.send('{"t":"ping"}'); else clearInterval(hb); }, 4000);
+    lastMsg = Date.now();
+    const hb = setInterval(() => {
+      if (ws !== w || w.readyState !== 1) return clearInterval(hb);
+      if (Date.now() - lastMsg > 6500) { clearInterval(hb); return reconnect(); }   // açık görünüyor ama ölü
+      w.send('{"t":"ping"}');
+    }, 4000);
   };
   w.onmessage = e => {
+    if (ws !== w) return;
+    lastMsg = Date.now();
     let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'hello') {
       // Sayfa eskiyse (tarayıcı önbelleği) bir kez taze sürümü yükle
@@ -113,7 +125,18 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && joined && !stopped && ws && ws.readyState > 1) { wsTries = 0; connect(); }
 });
 
-const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Bağlantı bekleniyor…'); };
+const send = m => {
+  if (!ws || ws.readyState !== 1) return toast('Bağlantı bekleniyor…');
+  const w = ws, at = Date.now();
+  w.send(JSON.stringify(m));
+  // Sunucu her isteğe cevap verir; gelmiyorsa bağlantı ölmüştür
+  setTimeout(() => { if (ws === w && !stopped && lastMsg < at) { toast('Bağlantı yenileniyor, tekrar dene'); lastActionKey = ''; reconnect(); } }, 3000);
+};
+// Sayfada hata olursa sunucu günlüğüne düşsün
+let reported = 0;
+const report = msg => { if (reported++ < 5 && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'log', msg: `v${VER} ${innerWidth}x${innerHeight} ${String(msg).slice(0, 400)}` })); };
+addEventListener('error', e => report(`${e.message} @${e.lineno}:${e.colno}`));
+addEventListener('unhandledrejection', e => report(e.reason && e.reason.stack || e.reason));
 
 // ---------- Telefon (dikey): ayrı yerleşim, biçimi phone.css'te ----------
 const phoneMq = matchMedia('(max-width: 640px)');
@@ -590,6 +613,7 @@ function renderActions() {
             ? `<button class="btn call" id="callBtn">${L.toCall >= mineAll ? 'All-in' : 'Call'} ${fmt(Math.min(L.toCall, mineAll))}<small>otomatik öde</small></button>`
             : `<button class="btn check" data-a="check" id="checkBtn">Check<small>bahis yok, geç</small></button>`}
           <button class="btn raise" id="raiseBtn" disabled></button>
+          <button class="btn allin" id="allinBtn" ${L.canRaise || L.toCall >= mineAll ? '' : 'disabled'}>All-in<small>${fmt(mineAll)}</small></button>
           <button class="btn undo" id="undoChip" disabled title="Son atılan çipi geri al">↶<small>geri al</small></button>
         </div>
       </div>`;
@@ -602,7 +626,7 @@ function renderActions() {
       if (to < v.currentBet) return { ok: false, label: `Call ${fmt(L.toCall)}`, sub: `${fmt(L.toCall - T)} daha at` };
       if (to === v.currentBet) return { ok: true, a: 'call', label: `Call ${fmt(T)}`, sub: 'bahsi eşitle' };
       if (!L.canRaise) return { ok: false, label: 'Raise yok', sub: `fazlasını geri al` };
-      if (to < L.minTo) return { ok: false, label: RB, sub: `en az ${fmt(L.minTo - L.myBet)} olmalı` };
+      if (to < L.minTo) return { ok: false, label: RB, sub: `en az ${fmt(L.minTo - L.myBet)}` };
       return { ok: true, a: 'raise', to, label: `${RB} ${fmt(T)}`, sub: v.currentBet ? `toplam ${fmt(to)}` : 'bahsi koy' };
     };
     const upd = () => {
@@ -635,6 +659,21 @@ function renderActions() {
       if (r) { autoChips(r.used); myComp = r.comp; }
       send({ t: 'act', a: 'call' });
     });
+    // All-in: yanlışlıkla basılmasın diye iki dokunuş
+    let sure = 0;
+    $('#allinBtn').onclick = () => {
+      const b = $('#allinBtn');
+      if (!sure) {
+        b.classList.add('sure'); b.innerHTML = 'Emin misin?<small>tekrar dokun</small>';
+        sure = setTimeout(() => { sure = 0; if (b.isConnected) { b.classList.remove('sure'); b.innerHTML = `All-in<small>${fmt(mineAll)}</small>`; } }, 3000);
+        return;
+      }
+      clearTimeout(sure); b.disabled = true;
+      while (landed.length) { const ch = landed.pop(); ch.counted = false; returnChip(ch); }
+      thrownSum = 0;
+      autoChips({ ...myComp });
+      send(L.toCall >= mineAll ? { t: 'act', a: 'call' } : { t: 'act', a: 'raise', amount: L.myBet + mineAll });
+    };
     throwCtx = {
       room: () => mineAll - thrownSum,
       land: ch => { thrownSum += ch.val; landed.push(ch); upd(); return true; },
@@ -723,15 +762,17 @@ function bindChipDrag(src, valOf, onClick) {
   src.style.touchAction = 'none';
   src.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !throwCtx) return;
-    const val = valOf();
+    const val = valOf(), pid = e.pointerId;
     if (src.classList.contains('empty')) return;
     e.preventDefault();
+    try { src.setPointerCapture(pid); } catch { }
     const b = tableBox();
     const sx = e.clientX, sy = e.clientY;
     let c = null, moved = false;
     const samples = [];
     const pos = ev => [ev.clientX - b.t.left, ev.clientY - b.t.top];
     const move = ev => {
+      if (ev.pointerId !== pid) return;
       if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 7) {
         moved = true;
         if (val > throwCtx.room()) { toast('Bu kadar fişin yok / üst sınıra ulaştın'); cleanup(); return; }
@@ -744,9 +785,10 @@ function bindChipDrag(src, valOf, onClick) {
       samples.push({ x: c.x, y: c.y, t: performance.now() });
       while (samples.length > 2 && samples[0].t < performance.now() - 90) samples.shift();
     };
-    const up = () => {
+    const up = ev => {
+      if (ev.pointerId !== pid) return;
       cleanup();
-      if (!moved) { onClick(val); return; }
+      if (!moved) { if (ev.type === 'pointerup') onClick(val); return; }
       if (!c) return;
       c.el.classList.remove('held');
       const a = samples[0], z = samples[samples.length - 1];
@@ -1035,11 +1077,31 @@ function fitTable() {
   t.style.marginTop = W * pt + 'px';
   t.style.marginBottom = W * pb + 'px';
 }
+// Telefonda düğmeler 'click' beklemeden parmak kalkınca çalışır (iPhone bazı click'leri yutuyor)
+let tapBtn = null, tapX = 0, tapY = 0, tapDone = 0;
+const actBox = $('#actions');
+actBox.addEventListener('pointerdown', e => { tapBtn = e.pointerType === 'mouse' ? null : e.target.closest('button'); tapX = e.clientX; tapY = e.clientY; });
+actBox.addEventListener('pointerup', e => {
+  const b = tapBtn; tapBtn = null;
+  if (!b || b.disabled || !b.isConnected || Math.hypot(e.clientX - tapX, e.clientY - tapY) > 24) return;
+  b.click(); tapDone = Date.now();
+});
+actBox.addEventListener('pointercancel', () => { tapBtn = null; });
+// Aynı dokunuşun ardından gelen gerçek click ikinci kez çalışmasın
+document.addEventListener('click', e => { if (e.isTrusted && Date.now() - tapDone < 500 && e.target.closest('#actions')) { e.stopPropagation(); e.preventDefault(); } }, true);
+// Çipte sayfa kaydırma/uzun basma hareketi başlamasın
+for (const ev of ['touchstart', 'touchmove']) actBox.addEventListener(ev, e => { if (e.cancelable && e.target.closest('.tray .col')) e.preventDefault(); }, { passive: false });
+// Klavye kapanınca sayfa kaymış kalmasın
+const unscroll = () => { if (!document.activeElement?.matches('input') && (scrollY || document.body.scrollTop)) { scrollTo(0, 0); document.body.scrollTop = 0; } };
+document.addEventListener('focusout', () => setTimeout(unscroll, 80));
+visualViewport?.addEventListener('resize', () => setTimeout(unscroll, 80));
+// Masa alanı hangi sebeple değişirse değişsin yeniden sığdır
+if ('ResizeObserver' in window) new ResizeObserver(() => requestAnimationFrame(() => { fitTable(); if (view && isPhone()) render(); })).observe($('.table-wrap'));
 addEventListener('resize', () => { fitTable(); chairsKey = ''; if (view) render(); });
 // Çift dokunuşla/iki parmakla yakınlaştırma olmasın (iOS)
 for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 let lastTouchEnd = 0;
-document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 320 && !e.target.closest('input')) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
+document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 320 && !e.target.closest('input, button, .tray, dialog')) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
 
 function tickTimer() {
   if (!view) return;
