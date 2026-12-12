@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=25';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=26';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 25;   // sunucudaki VERSION ile aynı olmalı
+const VER = 26;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -114,6 +114,25 @@ document.addEventListener('visibilitychange', () => {
 });
 
 const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Bağlantı bekleniyor…'); };
+
+// ---------- Telefon (dikey): ayrı yerleşim, biçimi phone.css'te ----------
+const phoneMq = matchMedia('(max-width: 640px)');
+const isPhone = () => phoneMq.matches;
+// Telefonda bütün düğmeler tek alt çubukta toplanır
+function placeBar() {
+  if (isPhone()) $('.topbar').append($('#chatToggle'), $('#standBtn'));
+  else { $('#chat').prepend($('#chatToggle')); $('#toast').before($('#standBtn')); }
+}
+placeBar();
+phoneMq.addEventListener('change', placeBar);
+// Telefonda oyuncular masanın dışında: 2 ve 3 üstte, 1-0-4 altta. Keçede sadece kart, bahis ve krupiye düğmesi var.
+let phoneGeo = null;
+function phoneSpots(k) {
+  const { W, H, top, bot, hole } = phoneGeo;
+  const x = [W / 2, W / 6, W / 4, W * 3 / 4, W * 5 / 6][k], up = k === 2 || k === 3;
+  const side = [1, 1, -1, 1, -1][k];
+  return { bx: x, by: up ? top + 25 : H - bot - hole - 20, dx: x + side * (up ? 70 : 54), dy: up ? top + 26 : H - bot - 24 };
+}
 
 // ---------- Çizim ----------
 function cardHTML(c, extra = '', attrs = '') {
@@ -264,6 +283,7 @@ const CHAIR_BACK = `
   <path d="M22 88 H78" stroke="#c9a05088" stroke-width="1.5"/>`;
 let chairsKey = '';
 function renderChairs(N, seatAng) {
+  if (isPhone()) { if (chairsKey !== 'tel') { chairsKey = 'tel'; $('#chairsBack').innerHTML = $('#chairsFront').innerHTML = ''; } return; }
   const occ = view.seats.map(p => !!p).join();
   const key = N + '|' + (view.me ? view.me.seat : -1) + '|' + occ + '|' + innerWidth;
   if (key === chairsKey) return;
@@ -309,6 +329,7 @@ function render() {
   if (!view) return;
   const v = view;
   const mySeat = v.me ? v.me.seat : 0;
+  if (document.body.classList.contains('seated') !== !!v.me) { document.body.classList.toggle('seated', !!v.me); fitTable(); }
   const wins = winCards();
   const winnerSeats = new Set(v.phase === 'handover' && v.result ? v.result.winners.map(w => w.seat) : []);
 
@@ -348,6 +369,11 @@ function render() {
   renderChairs(N, seatAng);
   for (let k = 0; k < N; k++) if (!v.seats[k]) {
     const a = seatAng(k), x = 50 + 45 * se(Math.cos(a)), y = 50 + 44 * se(Math.sin(a));
+    if (isPhone()) {
+      html.push(`<div class="seat empty k${k}"><svg viewBox="0 0 100 118" aria-hidden="true">${CHAIR_FRONT}</svg>${v.me
+        ? '<span class="seat-tag">Boş</span>' : `<button class="seat-tag take" data-take="${k}">Otur</button>`}</div>`);
+      continue;
+    }
     html.push(`<div class="seat empty${v.me ? '' : ' can'}" style="left:${x}%;top:${y}%">${v.me
       ? '<span class="seat-tag">Boş koltuk</span>'
       : `<button class="seat-tag take" data-take="${k}">＋ Otur</button>`}</div>`);
@@ -360,8 +386,10 @@ function render() {
     const x = 50 + 45 * se(c), y = 50 + 44 * se(s);
     const bx = 50 + 34 * se(c), by = 50 + (s < 0 ? 29 : 21) * se(s);
     const dx = 50 + 35 * se(Math.cos(ang - 0.28)), dy = 50 + 31 * se(Math.sin(ang - 0.28));
+    const ph = isPhone() && phoneGeo ? phoneSpots(p.seat) : null;
+    const at = (l, t, pl, pt) => ph ? `left:${pl}px;top:${pt}px` : `left:${l}%;top:${t}%`;
     const turn = v.toAct === p.seat && v.phase !== 'handover' && v.phase !== 'waiting';
-    const cls = ['seat', p.isMe && 'me', turn && 'turn', p.folded && 'folded', !p.connected && 'off', winnerSeats.has(p.seat) && 'winner', (!p.inHand && v.phase !== 'waiting') && 'out'].filter(Boolean).join(' ');
+    const cls = ['seat', 'k' + p.seat, p.isMe && 'me', turn && 'turn', p.folded && 'folded', !p.connected && 'off', winnerSeats.has(p.seat) && 'winner', (!p.inHand && v.phase !== 'waiting') && 'out'].filter(Boolean).join(' ');
     let cards = '';
     const di = dealt.indexOf(p);
     const dealAttr = r => `data-k="h${H}-${p.seat}-${r}" data-from="deck" data-d="${(r * dealt.length + di) * 120 + 80}"`;
@@ -376,7 +404,7 @@ function render() {
     const won = wonBy.get(p.seat);
     const said = (v.chat || []).filter(m => m.seat === p.seat && m.name === p.name && Date.now() - m.at < 5000).pop();
     html.push(`
-      <div class="${cls}" data-seat="${p.seat}" style="left:${x}%;top:${y}%">
+      <div class="${cls}" data-seat="${p.seat}"${ph ? '' : ` style="left:${x}%;top:${y}%"`}>
         ${said ? `<div class="bubble" style="animation-delay:${-(Date.now() - said.at)}ms">${esc(said.text)}</div>` : ''}
         <div class="hole">${cards}</div>
         <div class="plate">
@@ -390,9 +418,9 @@ function render() {
           ${turn ? '<div class="timer"><i></i></div>' : ''}
         </div>
       </div>
-      ${v.button === p.seat && v.phase !== 'waiting' ? `<div class="dealer" style="left:${dx}%;top:${dy}%" data-k="dl${H}" data-anim="pop" data-dur="400">D</div>` : ''}
-      ${p.bet > 0 ? `<div class="bet" style="left:${bx}%;top:${by}%" data-k="b${H}${v.phase}${p.seat}-${p.bet}" data-from="${p.seat}" data-anim="slide" data-dur="380">${chipsHTML(p.bet, 5)}<span>${fmt(p.bet)}</span></div>` : ''}
-      ${won ? `<div class="bet won" style="left:${bx}%;top:${by}%" data-k="w${H}-${p.seat}" data-from="pot" data-anim="slide" data-d="350" data-dur="700">${chipsHTML(won, 7)}<span>+${fmt(won)}</span></div>` : ''}`);
+      ${v.button === p.seat && v.phase !== 'waiting' ? `<div class="dealer" style="${at(dx, dy, ph?.dx, ph?.dy)}" data-k="dl${H}" data-anim="pop" data-dur="400">D</div>` : ''}
+      ${p.bet > 0 ? `<div class="bet" style="${at(bx, by, ph?.bx, ph?.by)}" data-k="b${H}${v.phase}${p.seat}-${p.bet}" data-from="${p.seat}" data-anim="slide" data-dur="380">${chipsHTML(p.bet, 5)}<span>${fmt(p.bet)}</span></div>` : ''}
+      ${won ? `<div class="bet won" style="${at(bx, by, ph?.bx, ph?.by)}" data-k="w${H}-${p.seat}" data-from="pot" data-anim="slide" data-d="350" data-dur="700">${chipsHTML(won, 7)}<span>+${fmt(won)}</span></div>` : ''}`);
   }
   const before = gatherSnapshot();
   $('#seats').innerHTML = html.join('');
@@ -403,8 +431,7 @@ function render() {
   $('#settingsBtn').hidden = !(v.me && v.me.isHost);
   $('#sitBtn').hidden = !v.me;
   $('#standBtn').hidden = !v.me;
-  document.body.classList.toggle('seated', !!v.me);
-  if (v.me) $('#sitBtn').textContent = v.me.sitOut ? 'Oyuna dön' : 'Mola ver';
+  if (v.me) $('#sitBtn span').textContent = v.me.sitOut ? (isPhone() ? 'Dön' : 'Oyuna dön') : (isPhone() ? 'Mola' : 'Mola ver');
 
   renderActions();
   renderChat();
@@ -666,12 +693,10 @@ function layer() {
   if (!l) { l = document.createElement('div'); l.id = 'throwLayer'; $('#table').append(l); }
   return l;
 }
-// Stadyum (yarış pisti) biçimli keçe: en yakın orta çizgi noktası ve uzaklık
+// Yuvarlak köşeli keçe (bilgisayarda tam stadyum): köşe yarıçapı kadar içerideki dikdörtgene en yakın nokta ve uzaklık
 function feltNearest(b, x, y) {
-  const horiz = b.fw >= b.fh, r = (horiz ? b.fh : b.fw) / 2;
-  let cx, cy;
-  if (horiz) { cy = b.fy + r; cx = Math.max(b.fx + r, Math.min(b.fx + b.fw - r, x)); }
-  else { cx = b.fx + r; cy = Math.max(b.fy + r, Math.min(b.fy + b.fh - r, y)); }
+  const half = Math.min(b.fw, b.fh) / 2, r = isPhone() && phoneGeo ? Math.min(half, phoneGeo.rad) : half;
+  const cx = Math.max(b.fx + r, Math.min(b.fx + b.fw - r, x)), cy = Math.max(b.fy + r, Math.min(b.fy + b.fh - r, y));
   const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1e-6;
   return { r, d, nx: dx / d, ny: dy / d };
 }
@@ -968,10 +993,14 @@ function renderChat() {
 $('#chatToggle').onclick = () => {
   const c = $('#chat'); c.classList.toggle('closed');
   localStorage.setItem('pk_chat', chatOpen() ? '1' : '0');
-  if (chatOpen()) { $('#chatList').scrollTop = 1e9; $('#chatIn').focus(); }
+  if (chatOpen()) { $('#chatList').scrollTop = 1e9; if (!isPhone()) $('#chatIn').focus(); }
   if (view) renderChat();
 };
-if ((localStorage.getItem('pk_chat') ?? (innerWidth >= 1700 ? '1' : '0')) === '0') $('#chat').classList.add('closed');
+if (isPhone() || (localStorage.getItem('pk_chat') ?? (innerWidth >= 1700 ? '1' : '0')) === '0') $('#chat').classList.add('closed');
+// Telefonda sohbet masanın üstünü örter: dışına dokununca kapanır
+document.addEventListener('pointerdown', e => {
+  if (isPhone() && chatOpen() && !e.target.closest('#chat, #chatToggle, dialog')) { $('#chat').classList.add('closed'); localStorage.setItem('pk_chat', '0'); }
+});
 $('#chatForm').onsubmit = e => {
   e.preventDefault();
   const t = $('#chatIn').value.trim();
@@ -981,12 +1010,25 @@ $('#chatForm').onsubmit = e => {
 document.querySelectorAll('[data-say]').forEach(b => b.onclick = () => send({ t: 'chat', text: b.dataset.say }));
 
 // ---------- Ekrana sığdırma: sayfa kaymaz, masa kalan alana sığar ----------
+// Telefon: masa tam genişlik; üstte ve altta oyuncu şeridi, kart boyu kalan yüksekliğe göre
+function fitPhone(wrap, t) {
+  const { width: W, height: H } = wrap.getBoundingClientRect();
+  const top = 74, bot = 74, inner = H - top - bot - 16;
+  const mine = Math.round(Math.max(36, Math.min(52, inner * .17)));
+  const hole = Math.round(mine * 1.4) - 2;
+  const cw = Math.floor(Math.max(32, Math.min((W - 50) / 5 - 6, (inner - hole - 98) / 1.4, 66)));
+  phoneGeo = { W, H, top, bot, hole, rad: 78 };
+  Object.assign(t.style, { width: W + 'px', height: H + 'px', marginTop: 0, marginBottom: 0 });
+  for (const [k, n] of Object.entries({ '--top': top, '--bot': bot, '--hole': hole, '--mine': mine, '--cw': cw })) t.style.setProperty(k, n + 'px');
+}
 function fitTable() {
   const wrap = $('.table-wrap'), t = $('#table');
   if (!wrap || $('#game').hidden) return;
-  const phone = innerWidth <= 640;
-  const A = phone ? 1 / 1.15 : 2;                       // masa en/boy oranı
-  const px = phone ? 0.05 : 0.09, pt = phone ? 0.2 : 0.13, pb = phone ? 0.2 : 0.11;  // koltuk/oyuncu payları
+  if (isPhone()) return fitPhone(wrap, t);
+  phoneGeo = null; t.style.height = '';
+  for (const k of ['--top', '--bot', '--hole', '--mine', '--cw']) t.style.removeProperty(k);
+  const A = 2;                                  // masa en/boy oranı
+  const px = 0.09, pt = 0.13, pb = 0.11;        // koltuk/oyuncu payları
   const r = wrap.getBoundingClientRect();
   const W = Math.max(200, Math.min(r.width / (1 + 2 * px), r.height / (1 / A + pt + pb)));
   t.style.width = W + 'px';

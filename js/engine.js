@@ -446,7 +446,7 @@ export class Game {
     }
     if (this.inBetting() && now > s.turnDeadline) {
       const p = s.seats[s.toAct];
-      this.act(p.id, s.currentBet > p.bet ? 'fold' : 'check');
+      this.act(p.id, s.currentBet > p.bet || this.mustOpen() ? 'fold' : 'check');   // açılış bahsinde check yok: süre dolunca fold
       p.lastAction += ' (süre)';
       return true;
     }

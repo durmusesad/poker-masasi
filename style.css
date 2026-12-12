@@ -655,3 +655,10 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .ch { white-space: nowrap; }
 @media (max-width: 640px) { .ch::before { display: none; } .seated .brand em { display: none; } }
 @media (max-height: 520px) and (min-width: 641px) { .stand-btn { top: auto; bottom: 6px; left: 100px; right: auto; } }
+
+/* ---------- v26: tarayıcı çubukları oyunla aynı renk; telefon düzeni phone.css'te ---------- */
+html, body { background-color: var(--bg); }
+.ic, .short { display: none; }
+.emo { font-style: normal; }
+.seat.winner .st { color: #4a0c14; font-weight: 700; }
+@media (max-height: 520px) and (min-width: 641px) { .stand-btn { left: 130px; } }

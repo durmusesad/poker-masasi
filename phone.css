@@ -1,0 +1,114 @@
+/* Telefon (dikey): oyuncular masanın dışında, bütün düğmeler alt çubukta. Ölçüleri app.js fitPhone() verir. */
+body { background: var(--bg); }
+#game {
+  max-width: none; padding: calc(6px + env(safe-area-inset-top)) 6px 0;
+  background: radial-gradient(ellipse 100% 46% at 50% 38%, #4a0f18, transparent 100%);
+}
+
+/* Alt çubuk */
+.topbar {
+  order: 10; display: flex; flex-wrap: nowrap; gap: 2px; margin: 0 -6px; padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+  background: var(--bg); border-top: 1px solid #5a1520;
+}
+.brand, .spacer, .emo, .long { display: none; }
+.short, .ic { display: block; }
+.ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.topbar .btn.small, .topbar .chat-toggle, .topbar .stand-btn, .topbar .vault {
+  position: relative; inset: auto; flex: 1 1 0; min-width: 0; width: auto; height: 50px; padding: 0; margin: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  background: none; border: 0; border-radius: 10px; box-shadow: none; color: #f3d3c6; font-size: 12px; font-weight: 600; line-height: 1;
+}
+.topbar button:active { background: #4a1019 !important; }
+.topbar .vault { color: var(--gold); }
+.topbar .vault svg { width: 22px; height: 22px; fill: currentColor; }
+.topbar .vault strong { font-size: 12px; font-weight: 700; color: inherit; }
+.topbar .chat-toggle { order: 1; } .topbar .vault { order: 2; } .topbar #sitBtn { order: 3; } .topbar #settingsBtn { order: 4; } .topbar .stand-btn { order: 5; }
+#chatBadge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; }
+
+/* Sohbet: klavye örtmesin diye ekranın üstünde açılır */
+.chat { top: calc(6px + env(safe-area-inset-top)); bottom: auto; left: 8px; right: 8px; width: auto; z-index: 40; }
+.chat.closed { display: none; }
+.chat-list { height: 190px; }
+.quick button { padding: 7px 11px; }
+.toast { bottom: calc(72px + env(safe-area-inset-bottom)); width: max-content; max-width: 90vw; }
+
+/* Masa */
+.table { aspect-ratio: auto; }
+.rail { inset: calc(var(--top) - 2px) 0 calc(var(--bot) - 2px); border-radius: 86px; box-shadow: inset 0 2px 2px #ffffff22, inset 0 -6px 12px #000a, 0 10px 24px #0009; }
+.rail::after { display: none; }
+.felt { inset: calc(var(--top) + 6px) 8px calc(var(--bot) + 6px); border-radius: 78px; box-shadow: 0 0 0 2px #c99a3a, inset 0 0 24px #0009; }
+.betline { display: none; }
+.logo { top: 22px; font-size: 11px; letter-spacing: 1.5px; gap: 6px; }
+.logo span { display: none; }
+.center {
+  left: 0; right: 0; width: auto; transform: none; justify-content: center; gap: 6px;
+  top: calc(var(--top) + 44px); bottom: calc(var(--bot) + var(--hole) + 34px);
+}
+.board { gap: 6px; }
+.potchips { display: none; }
+.pot { font-size: 16px; padding: 3px 14px; }
+.pot:empty, .result:empty { display: none; }
+.result { font-size: 16px; line-height: 1.3; padding: 0 24px; }
+
+/* Oyuncular */
+.seat { transform: none; z-index: 2; }
+.seat.k2, .seat.k3 { top: 0; width: calc(50% - 4px); height: calc(var(--top) - 6px); flex-direction: row; align-items: center; gap: 6px; }
+.seat.k2 { left: 0; } .seat.k3 { right: 0; flex-direction: row-reverse; }
+.seat.k0, .seat.k1, .seat.k4 { bottom: 0; width: calc(33.333% - 4px); }
+.seat.k1 { left: 0; } .seat.k0 { left: calc(33.333% + 2px); } .seat.k4 { right: 0; }
+.plate { height: calc(var(--top) - 6px); padding: 3px 6px 3px 5px; align-content: center; border-radius: 12px; column-gap: 6px; }
+.k2 .plate, .k3 .plate { flex: 1; min-width: 0; }
+.av { width: 24px; height: 24px; font-size: 13px; }
+.nm { font-size: 13px; line-height: 1.2; }
+.ch { font-size: 14px; line-height: 1.15; }
+.debt { font-size: 11px; line-height: 1.1; }
+.st { font-size: 11px; line-height: 14px; min-height: 14px; margin: 0; }
+.seat .hole, .seat.me .hole { height: auto; margin: 0; }
+.seat .hole .card { --cw: 30px; }
+.k2 .hole:empty, .k3 .hole:empty { display: none; }
+.k0 .hole, .k1 .hole, .k4 .hole { margin-bottom: 4px; }
+.seat.me .hole .card { --cw: var(--mine); }
+.seat.me .hole .card:first-child { rotate: -4deg; } .seat.me .hole .card:nth-child(2) { rotate: 4deg; }
+.k2 .bubble, .k3 .bubble { bottom: auto; top: calc(100% + 6px); }
+.k2 .bubble::after, .k3 .bubble::after { top: auto; bottom: 100%; border-color: transparent; border-bottom-color: #fff; }
+.k1 .bubble { left: 0; transform: none; animation: none; } .k4 .bubble { left: auto; right: 0; transform: none; animation: none; }
+.k1 .bubble::after { left: 30px; } .k4 .bubble::after { left: auto; right: 24px; }
+
+/* Boş koltuk: masanın dışında küçük koltuk + etiket */
+.seat.empty { flex-direction: row; align-items: center; justify-content: center; gap: 8px; height: calc(var(--top) - 6px); }
+.seat.empty svg { height: 44px; width: auto; }
+.seat-tag { font-size: 13px; padding: 0; background: none; border: 0; color: #d8a898; }
+button.seat-tag.take { font-size: 15px; padding: 11px 15px; }
+
+.dealer { width: 20px; height: 20px; font-size: 11px; }
+.bet { gap: 2px; } .bet .flat { width: 36px; height: 22px; } .bet .flat i { margin-left: -18px; }
+.bet span { font-size: 14px; padding: 4px 7px; }
+
+/* Hamle alanı */
+.actions { height: 178px; justify-content: flex-start; gap: 7px; padding: 8px 0 4px !important; }
+.act-l { gap: 5px; flex-direction: column; flex-wrap: nowrap; }
+.act-r { gap: 6px; }
+.mystack { width: 100%; justify-content: space-between; gap: 6px; }
+.bank { flex: 1; padding: 5px 10px; }
+.bank small { font-size: 11px; letter-spacing: 0; text-transform: none; }
+.bank b { font-size: 19px; }
+.bank em { font-size: 11px; margin: 0; }
+.tray { gap: 8px; padding: 6px 10px; }
+.tray .tchip-top { --s: 42px; border-width: 4px; font-size: 12px; }
+.tray .tchip-top i.lg { font-size: 10px; }
+.tray .cnt { min-width: 18px; height: 18px; font-size: 11px; }
+.hint { padding: 0 6px; width: 100%; }
+.hint-top { font-size: 14px; justify-content: center; }
+.hint-top .help { margin-left: 4px; }
+.bet-guide { font-size: 13px; }
+.actions .row { flex-wrap: nowrap; gap: 6px; }
+.actions .main .btn { height: 48px; padding: 0 4px; font-size: 15px; justify-content: center; min-width: 0; }
+.actions .main .btn small { display: block; font-size: 11px; white-space: nowrap; }
+.actions .main .btn.undo { flex: 0 0 52px; }
+.actions .btn.big { width: 100%; max-width: 360px; padding: .75em 1em; font-size: 18px; }
+.info { font-size: 13px; }
+@media (max-height: 600px) { .actions { height: 164px; gap: 4px; padding-top: 4px !important; } .topbar .btn.small, .topbar .chat-toggle, .topbar .stand-btn, .topbar .vault { height: 44px; } }
+body:not(.seated) .actions { height: 46px; }
+.pot, .board { flex: none; }
+.bet .flat i { margin-left: -12px; }
+.table:has(.deck:not([hidden])) .logo { display: none; }
