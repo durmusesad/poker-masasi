@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=29';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=30';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 29;   // sunucudaki VERSION ile aynı olmalı
+const VER = 30;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -664,7 +664,6 @@ function renderActions() {
         : `Bet için çip sürükle ya da <b>check</b> · attığın: <b>${fmt(thrownSum)}</b>`;
       refreshMine();
     };
-    upd();
     box.querySelector('[data-a="fold"]').onclick = () => send({ t: 'act', a: 'fold' });
     $('#checkBtn')?.addEventListener('click', () => send({ t: 'act', a: 'check' }));
     $('#raiseBtn').onclick = () => {
@@ -712,6 +711,7 @@ function renderActions() {
       const ch = landed.pop(); if (!ch) return;
       thrownSum -= ch.val; ch.counted = false; returnChip(ch); upd();
     };
+    upd();   // düğmeler bağlandıktan SONRA: burada hata çıksa bile Fold/Call/All-in çalışır
     bindHelp();
     return;
   }
@@ -942,7 +942,8 @@ function bumpRail() {
 function refreshMine() {
   const used = {};
   for (const c of thrown) if (c.counted) used[c.val] = (used[c.val] || 0) + 1;
-  for (const col of document.querySelectorAll('.col[data-den]')) {
+  // Sadece kendi çiplerim: Banka penceresindeki çipler de .col[data-den], onlarda adet rozeti yok (hata verip düğmeleri öldürüyordu)
+  for (const col of document.querySelectorAll('#actions .tray .col[data-den]')) {
     const d = +col.dataset.den, left = Math.max(0, +col.dataset.n - (used[d] || 0));
     col.querySelector('.cnt').textContent = left;
     col.classList.toggle('empty', left === 0);
