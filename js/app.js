@@ -1,4 +1,4 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=28';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=29';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +6,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 28;   // sunucudaki VERSION ile aynı olmalı
+const VER = 29;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -104,8 +104,10 @@ function connect() {
     }
     if (m.t === 'state') {
       if (!joined) { joined = true; setBusy(false); lobbyMsg(''); showGame(); }
-      banner(''); view = m.v; viewAt = Date.now(); render();
-    } else if (m.t === 'err') { bankMove = null; toast(m.msg); }
+      banner(''); view = m.v; viewAt = Date.now();
+      try { render(); } catch (err) { lastActionKey = ''; report('çizim: ' + (err.stack || err)); }
+      setTimeout(checkReach, 700);
+    } else if (m.t === 'err') { bankMove = null; lastActionKey = ''; toast(m.msg); }   // reddedilen hamle: düğmeler ve çipler baştan kurulsun
     else if (m.t === 'full') { stopped = true; w.close(); setBusy(false); mode = null; lobbyMsg('Masa dolu (en fazla 5 kişi). Biri kalkınca tekrar dene.'); }
     else if (m.t === 'kicked') { stopped = true; toast('Masadan çıkarıldın.', 5000); setTimeout(() => location.reload(), 1500); }
     else if (m.t === 'replaced') { stopped = true; banner('Masa başka bir sekmede açıldı. Buradan devam etmek için sayfayı yenile.'); }
@@ -135,6 +137,16 @@ const send = m => {
 // Sayfada hata olursa sunucu günlüğüne düşsün
 let reported = 0;
 const report = msg => { if (reported++ < 5 && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'log', msg: `v${VER} ${innerWidth}x${innerHeight} ${String(msg).slice(0, 400)}` })); };
+// Sıra bendeyken düğmelerin üstü örtülüyse (basılamıyorsa) sunucu günlüğüne düşsün
+let reachKey = '';
+function checkReach() {
+  if (!view?.me?.legal || reachKey === view.handNo + view.phase || document.querySelector('dialog[open]')) return;
+  reachKey = view.handNo + view.phase;
+  const bad = [...document.querySelectorAll('#actions .main .btn:not(.undo), #actions .tray .col')].filter(e => {
+    const r = e.getBoundingClientRect(); return !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  });
+  if (bad.length) report(`basılamayan: ${bad.map(e => e.id || e.dataset.a || e.dataset.den)} | ${navigator.userAgent}`);
+}
 addEventListener('error', e => report(`${e.message} @${e.lineno}:${e.colno}`));
 addEventListener('unhandledrejection', e => report(e.reason && e.reason.stack || e.reason));
 
@@ -647,8 +659,8 @@ function renderActions() {
       }
       const need = Math.min(L.toCall, mineAll) - thrownSum;
       const noChange = need > 0 && !canForm(left, need);
-      $('#betGuide').innerHTML = L.mustOpen ? `İlk bahsi sen açıyorsun: <b>çip sürükle ya da düğmeye dokun</b>`
-        : L.toCall > 0 ? `Call için <b>${fmt(L.toCall)}</b> · attığın: <b>${fmt(thrownSum)}</b>${noChange ? ` · <span class="warn">bozuk yok: büyük çipe dokun, bozdur</span>` : ''}`
+      $('#betGuide').innerHTML = L.mustOpen ? `İlk bahis sende: <b>çip at ya da Bet'e bas</b>`
+        : L.toCall > 0 ? `Call için <b>${fmt(L.toCall)}</b> · attığın: <b>${fmt(thrownSum)}</b>${noChange ? ` · <span class="warn">bozuk yok, çipe dokun</span>` : ''}`
         : `Bet için çip sürükle ya da <b>check</b> · attığın: <b>${fmt(thrownSum)}</b>`;
       refreshMine();
     };
@@ -1116,7 +1128,10 @@ const actBox = $('#actions');
 actBox.addEventListener('pointerdown', e => { tapBtn = e.pointerType === 'mouse' ? null : e.target.closest('button'); tapX = e.clientX; tapY = e.clientY; });
 actBox.addEventListener('pointerup', e => {
   const b = tapBtn; tapBtn = null;
-  if (!b || b.disabled || !b.isConnected || Math.hypot(e.clientX - tapX, e.clientY - tapY) > 24) return;
+  if (!b || b.disabled || !b.isConnected) return;
+  // Parmak kaysa da düğmenin üstünde (ya da hemen yanında) kalktıysa sayılır
+  const r = b.getBoundingClientRect(), pad = 14;
+  if (Math.hypot(e.clientX - tapX, e.clientY - tapY) > 24 && (e.clientX < r.left - pad || e.clientX > r.right + pad || e.clientY < r.top - pad || e.clientY > r.bottom + pad)) return;
   b.click(); tapDone = Date.now();
 });
 actBox.addEventListener('pointercancel', () => { tapBtn = null; });

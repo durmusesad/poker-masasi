@@ -85,7 +85,7 @@ button.seat-tag.take { font-size: 15px; padding: 11px 15px; }
 .bet span { font-size: 14px; padding: 4px 7px; }
 
 /* Hamle alanı */
-.actions { height: 178px; justify-content: flex-start; gap: 7px; padding: 8px 0 4px !important; }
+.actions { height: auto; min-height: 178px !important; overflow: visible; justify-content: flex-start; gap: 7px; padding: 8px 0 4px !important; }
 .act-l { gap: 5px; flex-direction: column; flex-wrap: nowrap; }
 .act-r { gap: 6px; }
 .mystack { width: 100%; justify-content: space-between; gap: 6px; }
@@ -107,8 +107,8 @@ button.seat-tag.take { font-size: 15px; padding: 11px 15px; }
 .actions .main .btn.undo { flex: 0 0 52px; }
 .actions .btn.big { width: 100%; max-width: 360px; padding: .75em 1em; font-size: 18px; }
 .info { font-size: 13px; }
-@media (max-height: 600px) { .actions { height: 164px; gap: 4px; padding-top: 4px !important; } .topbar .btn.small, .topbar .chat-toggle, .topbar .stand-btn, .topbar .vault { height: 44px; } }
-body:not(.seated) .actions { height: 46px; }
+@media (max-height: 600px) { .actions { min-height: 164px !important; gap: 4px; padding-top: 4px !important; } .topbar .btn.small, .topbar .chat-toggle, .topbar .stand-btn, .topbar .vault { height: 44px; } }
+body:not(.seated) .actions { min-height: 46px !important; }
 .pot, .board { flex: none; }
 .bet .flat i { margin-left: -12px; }
 .table:has(.deck:not([hidden])) .logo { display: none; }

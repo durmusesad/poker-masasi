@@ -497,7 +497,9 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .topbar { flex: none; }
 .table-wrap { flex: 1 1 auto; min-height: 0; max-width: none !important; padding: 0 !important; display: flex; align-items: center; justify-content: center; }
 .table { flex: none; width: 600px; }
-.actions { flex: none; height: 196px; overflow: hidden; justify-content: center; }
+/* Yükseklik içeriğe göre büyür: sabit olunca yazısı büyütülmüş telefonlarda düğmeler alt çubuğun altında kalıp basılamıyordu */
+.actions { flex: none; height: auto; min-height: 196px !important; justify-content: center; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Küçük ekran ortak sıkıştırma: dikey telefon ve yatay telefon */
 @media (max-width: 640px), (max-height: 520px) {
@@ -542,7 +544,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 @media (max-width: 640px) {
   .chair { width: 16vw; }
   .seat { width: 24vw; }
-  .actions { height: 232px; gap: 6px; padding: 2px 0 !important; justify-content: flex-start; }
+  .actions { gap: 6px; padding: 2px 0 !important; justify-content: flex-start; }
   .chat { top: 40px; bottom: auto; left: 6px; }
   .stand-btn { top: 40px; bottom: auto; right: 6px; }
 }
@@ -552,7 +554,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   .topbar { grid-column: 1 / -1; }
   .banner { grid-column: 1 / -1; }
   .table-wrap { grid-column: 1; grid-row: 3; }
-  .actions { grid-column: 2; grid-row: 3; height: auto; flex-direction: column !important; justify-content: center; gap: 6px; padding: 0 !important; }
+  .actions { grid-column: 2; grid-row: 3; height: auto; min-height: 0 !important; flex-direction: column !important; justify-content: center; gap: 6px; padding: 0 !important; }
   .actions .act-l, .actions .act-r { flex: none !important; width: 100%; }
   .chair { width: 9vw; }
   .seat { width: clamp(80px, 12vw, 120px); }
@@ -667,4 +669,7 @@ html, body { background-color: var(--bg); }
 .btn.allin { background: linear-gradient(180deg, #2a2a30, #121216); border-color: #d4ac4a; color: #f0cf78; box-shadow: 0 3px 0 #000; }
 .btn.allin.sure { background: linear-gradient(180deg, #e0392f, #a81c16); border-color: #ff9a8f; color: #fff; }
 .btn.allin:disabled { opacity: .4; }
-.actions .btn { touch-action: manipulation; }
+/* none: parmak düğmede biraz kayınca Android dokunuşu iptal etmesin */
+.actions .btn { touch-action: none; }
+/* Tablet / katlanabilir telefon: köşedeki Sohbet ve Kalk düğmeleri hamle düğmelerini örtmesin */
+@media (min-width: 641px) and (max-width: 899px) and (min-height: 521px) { #game { padding-bottom: calc(62px + env(safe-area-inset-bottom)); } }
