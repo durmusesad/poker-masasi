@@ -120,3 +120,19 @@ body:not(.seated) .actions { min-height: 46px !important; }
 .actions .main .btn.undo:disabled { display: none; }
 .act-r:has(.undo:not(:disabled)) .bet-guide { padding-right: 78px; }
 html, body { position: fixed; inset: 0; width: 100%; }
+
+/* v31: alt çubuk ve telefon cilası (ölçüler aynı) */
+.topbar {
+  background: linear-gradient(180deg, #2a060d, var(--bg) 70%);
+  border-top: 1px solid #e2b84a2e; box-shadow: 0 -10px 24px #0007;
+}
+.topbar .btn.small, .topbar .chat-toggle, .topbar .stand-btn, .topbar .vault { color: #f0d0c2; letter-spacing: .2px; transition: background .15s, color .15s; }
+.topbar .btn.small .ic, .topbar .chat-toggle .ic, .topbar .stand-btn .ic { opacity: .92; }
+.topbar button:active { background: #3e0c15 !important; color: #fff3e0; }
+.topbar .vault { color: var(--gold-hi, #f1d488); }
+.topbar button:focus-visible { outline: 2px solid #f1d488; outline-offset: -3px; }
+#chatBadge { box-shadow: 0 0 0 2px var(--bg); }
+.chat { border-radius: 16px; }
+.plate { border-radius: 12px; }
+.result .muted { padding: 6px 14px; border-radius: 12px; }
+.seat.empty .seat-tag { background: none; border: 0; }

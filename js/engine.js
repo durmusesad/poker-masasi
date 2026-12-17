@@ -5,6 +5,41 @@ export const MAX_SEATS = 5;
 export const MIN_BET = 100;   // en küçük çip: en küçük bahis/arttırma
 const CHIPS = [100, 200, 500, 1000, 2000];
 const MAX_CREDIT = 100000;   // tek seferde çekilebilecek en fazla kredi
+const MAX_DEBT = 1e6;        // gecikme faiziyle borç en fazla buraya kadar büyür
+const DAY = 864e5;
+const LOAN_RATE = 0.1;       // çekilen krediye peşin %10 faiz; vade geçince her gün %10 daha
+const LOAN_DAYS = 3;         // borç vadesi (gün)
+const SELL_RATE = 0.8;       // kağıt bankaya değerinin %80'ine satılır
+const STAKE_RATE = 0.5;      // masaya konan kağıt değerinin yarısı sayılır
+const SETS_TO_WIN = 2;       // 2 renk setini tamamlayan sezonu kazanır
+const up100 = n => Math.ceil(n / 100 - 1e-9) * 100;   // 1000*1.1 = 1100.0000000000002 → 1200 olmasın
+
+// ---------- Kağıtlar: her tapu ve lisanstan oyunda 1 tane ----------
+// Tapular 6 renk × 3 (ucuz/orta/pahalı): amaç set tamamlamak. Lisanslar her oynanan elde gelir getirir.
+export const COLORS = [
+  { c: 'kara', name: 'Kara', hex: '#8b5a2b' },
+  { c: 'deniz', name: 'Deniz', hex: '#2f86c9' },
+  { c: 'konut', name: 'Konut', hex: '#d46aa6' },
+  { c: 'luks', name: 'Lüks araç', hex: '#e08a2c' },
+  { c: 'hava', name: 'Hava', hex: '#d13f3f' },
+  { c: 'arazi', name: 'Arazi', hex: '#d9b53a' },
+];
+export const PROPS = [
+  ['bisiklet', '🚲', 'Bisiklet', 'kara', 3000], ['motor', '🏍️', 'Motor', 'kara', 6000], ['araba', '🚗', 'Araba', 'kara', 10000],
+  ['sandal', '🛶', 'Sandal', 'deniz', 5000], ['tekne', '🚤', 'Tekne', 'deniz', 10000], ['yat', '🛥️', 'Yat', 'deniz', 18000],
+  ['daire', '🏢', 'Daire', 'konut', 8000], ['ev', '🏡', 'Müstakil ev', 'konut', 15000], ['villa', '🏰', 'Villa', 'konut', 25000],
+  ['klasik', '🚙', 'Klasik araba', 'luks', 10000], ['spor', '🏎️', 'Spor araba', 'luks', 20000], ['super', '🚀', 'Süper araba', 'luks', 32000],
+  ['balon', '🎈', 'Balon', 'hava', 14000], ['heli', '🚁', 'Helikopter', 'hava', 28000], ['ucak', '✈️', 'Özel uçak', 'hava', 45000],
+  ['bag', '🍇', 'Bağ evi', 'arazi', 18000], ['ciftlik', '🌾', 'Çiftlik', 'arazi', 35000], ['ada', '🏝️', 'Özel ada', 'arazi', 60000],
+].map(([key, icon, name, color, price]) => ({ key, icon, name, color, price, kind: 'tapu' })).concat([
+  ['bufe', '🥪', 'Büfe', 10000, 500], ['berber', '💈', 'Berber', 18000, 800], ['kafe', '☕', 'Kafe', 25000, 1200],
+  ['restoran', '🍽️', 'Restoran', 60000, 2900], ['kulup', '🪩', 'Gece kulübü', 100000, 5000], ['otel', '🏨', 'Otel', 150000, 7800],
+  ['kumarhane', '🎰', 'Kumarhane', 300000, 16000],
+].map(([key, icon, name, price, income]) => ({ key, icon, name, price, income, kind: 'lisans' })));
+// Prototipsiz: 'constructor', '__proto__' gibi anahtarlar kağıt sayılmasın
+export const PROP = Object.assign(Object.create(null), Object.fromEntries(PROPS.map(x => [x.key, x])));
+export const sellValue = k => PROP[k].price * SELL_RATE;
+export const stakeValue = k => PROP[k].price * STAKE_RATE;
 const HAND_NAMES = ['Yüksek Kart', 'Bir Çift', 'İki Çift', 'Üçlü', 'Kent', 'Renk', 'Full House', 'Kare', 'Sıralı Renk'];
 const BETTING = ['preflop', 'flop', 'turn', 'river'];
 
@@ -82,7 +117,15 @@ export class Game {
     };
     this.s.chat ||= [];
     this.s.chatNo ||= 0;
-    this.s.bank ||= {};   // id -> { name, start, debt, chips, seen }: masadan kalksa da fişi ve borcu durur
+    this.s.bank ||= {};   // id -> { name, start, debt, chips, seen, due, lateAt }: masadan kalksa da fişi ve borcu durur
+    this.s.props ||= {};  // kağıt -> sahibinin kimliği (yoksa bankada)
+    this.s.offers ||= []; // takas teklifleri
+    this.s.offerNo ||= 0;
+    this.s.staked ||= {}; // bu elde masaya konan kağıtlar: kağıt -> { id, v }
+    this.s.champions ||= [];
+    this.s.season ||= 1;
+    // Eski borçlara vade yaz
+    for (const a of Object.values(this.s.bank)) if (a.debt && !a.due) a.due = Date.now() + LOAN_DAYS * DAY;
     for (const p of this.players) this.account(p);
   }
 
@@ -149,9 +192,9 @@ export class Game {
     Object.assign(a, { name: p.name, chips: p.chips, seen: Date.now() });
     this.s.seats[p.seat] = null;
     // Hiç kazanıp kaybetmemiş ve borcu olmayanı tutmaya gerek yok; defter en fazla 60 kişi
-    if (p.bot || (!a.debt && a.chips === a.start)) delete this.s.bank[p.id];
+    if (p.bot || (!a.debt && a.chips === a.start && !this.papersOf(p.id).length)) this.dropAccount(p.id);
     const away = Object.keys(this.s.bank).filter(id => !this.find(id));
-    if (away.length > 60) delete this.s.bank[away.sort((x, y) => this.s.bank[x].seen - this.s.bank[y].seen)[0]];
+    if (away.length > 60) this.dropAccount(away.sort((x, y) => this.s.bank[x].seen - this.s.bank[y].seen)[0]);
     this.log(`${p.name} masadan kalktı.`);
   }
   // El oynarken kasaya gidilmez (fold ettiysen serbest)
@@ -172,13 +215,18 @@ export class Game {
     const amt = this.chipSum(cnt), a = this.account(p);
     if (!amt) return 'Önce çip seç.';
     if (op === 'draw') {
-      if (amt > MAX_CREDIT) return `Tek seferde en fazla ${MAX_CREDIT} çekebilirsin.`;
-      p.chips += amt; a.debt += amt;
-      this.log(`${p.name} bankadan ${amt} kredi çekti.`);
+      if (this.overdue(p.id)) return 'Vadesi geçmiş borcun var: önce onu öde.';
+      const max = this.maxDraw(p.id);
+      if (amt > max) return max ? `En fazla ${max} çekebilirsin (borç sınırı: başlangıç fişi + işletmelerinin satış değeri).` : 'Borç sınırına ulaştın. İşletme alırsan sınırın büyür.';
+      const owe = up100(amt * (1 + LOAN_RATE));
+      p.chips += amt; a.debt += owe;
+      if (!a.due) a.due = Date.now() + LOAN_DAYS * DAY;
+      this.log(`${p.name} bankadan ${amt} kredi çekti (borç +${owe}).`);
     } else if (op === 'pay') {
       if (amt > a.debt) return 'Borcundan fazlasını ödeyemezsin.';
       if (amt > p.chips) return 'O kadar fişin yok.';
       p.chips -= amt; a.debt -= amt;
+      if (!a.debt) { a.due = 0; a.lateAt = 0; }
       this.log(`${p.name} bankaya ${amt} ödedi.`);
     } else return 'Bilinmeyen işlem.';
     return null;
@@ -189,8 +237,182 @@ export class Game {
     return Object.entries(this.s.bank).map(([k, a]) => {
       const p = this.find(k);
       const chips = p ? p.chips + (live ? p.contrib : 0) : a.chips;
-      return { name: p ? p.name : a.name, seated: !!p, isMe: k === id, debt: a.debt, chips, net: chips - a.debt - a.start };
-    }).sort((x, y) => y.net - x.net);
+      const papers = this.papersOf(k), worth = papers.reduce((t, x) => t + sellValue(x), 0);
+      return { name: p ? p.name : a.name, seated: !!p, isMe: k === id, debt: a.debt, chips, net: chips + worth - a.debt,
+        papers, sets: this.setsOf(k).length, due: a.debt ? a.due : 0 };
+    }).sort((x, y) => y.sets - x.sets || y.net - x.net);
+  }
+
+  // ---------- Kağıtlar ----------
+  papersOf(id) { return Object.keys(this.s.props).filter(k => this.s.props[k] === id); }
+  setsOf(id) { return COLORS.filter(c => PROPS.every(x => x.color !== c.c || this.s.props[x.key] === id)).map(c => c.c); }
+  chipsOf(id) { const p = this.find(id); return p ? p.chips : (this.s.bank[id]?.chips ?? 0); }
+  addChips(id, n) { const p = this.find(id); if (p) p.chips += n; else if (this.s.bank[id]) this.s.bank[id].chips += n; }
+  nameOf(id) { return this.find(id)?.name || this.s.bank[id]?.name || '?'; }
+  // Elin içinde değilse (ya da masada değilse) alışveriş serbest
+  free(id) { const p = this.find(id); return !p || this.canBank(p); }
+  overdue(id) { const a = this.s.bank[id]; return !!(a && a.debt && a.due && Date.now() > a.due); }
+  // Sadece işletme lisansları teminat sayılır: tapular sayılsaydı borçla hiç el oynamadan 2 set alınabiliyordu
+  creditLimit(id) { return this.s.settings.startChips + this.papersOf(id).filter(k => PROP[k].kind === 'lisans').reduce((t, k) => t + sellValue(k), 0); }
+  maxDraw(id) {
+    const a = this.s.bank[id]; if (!a || this.overdue(id)) return 0;
+    return Math.max(0, Math.min(MAX_CREDIT, Math.floor((this.creditLimit(id) - a.debt) / (1 + LOAN_RATE) / 100) * 100));
+  }
+  dropAccount(id) {
+    for (const k of this.papersOf(id)) delete this.s.props[k];
+    this.s.offers = this.s.offers.filter(o => o.from !== id && o.to !== id);
+    delete this.s.bank[id];
+  }
+  // Kağıdın sahibi değişince ona dair bekleyen teklifler düşer
+  moveProp(k, to) {
+    if (to) this.s.props[k] = to; else delete this.s.props[k];
+    this.s.offers = this.s.offers.filter(o => o.key !== k && !o.give.includes(k));
+  }
+  market(id, m) {
+    const a = this.s.bank[id];
+    if (!a) return 'Önce bir koltuğa otur.';
+    const op = m.op, x = PROP[m.key];
+    if (op === 'buy' || op === 'sell' || op === 'offer') {
+      if (!x) return 'Böyle bir kağıt yok.';
+      if (!this.free(id)) return 'El bitince (ya da fold edince) yapabilirsin.';
+    }
+    const owner = x && this.s.props[x.key];
+    if (op === 'buy') {
+      if (owner) return 'Bu kağıt artık başkasının. Teklif verebilirsin.';
+      if (this.overdue(id)) return 'Vadesi geçmiş borcun varken alım yapamazsın.';
+      if (this.chipsOf(id) < x.price) return 'Fişin yetmiyor.';
+      this.addChips(id, -x.price); this.moveProp(x.key, id);
+      this.log(`${this.nameOf(id)} ${x.name} ${x.kind === 'tapu' ? 'tapusunu' : 'lisansını'} aldı (${x.price}).`);
+      this.checkWin();
+    } else if (op === 'sell') {
+      if (owner !== id) return 'Bu kağıt senin değil.';
+      if (this.s.staked[x.key]) return 'Bu kağıt şu an masada.';
+      this.addChips(id, sellValue(x.key)); this.moveProp(x.key, null);
+      this.log(`${this.nameOf(id)} ${x.name} kağıdını bankaya ${sellValue(x.key)} karşılığı sattı.`);
+    } else if (op === 'offer') {
+      if (!owner) return 'Bu kağıt bankada, doğrudan satın alabilirsin.';
+      if (owner === id) return 'Bu kağıt zaten senin.';
+      const chips = Math.floor(Number(m.chips) || 0);
+      const give = [...new Set(Array.isArray(m.give) ? m.give.map(String) : [])].filter(k => PROP[k]);
+      if (chips < 0 || chips % 100 || chips > 1e7) return 'Teklif 100\'ün katı olmalı.';
+      if (!chips && !give.length) return 'Fiş ya da kağıt teklif et.';
+      if (give.some(k => this.s.props[k] !== id || this.s.staked[k])) return 'Teklif ettiğin kağıtlar senin olmalı.';
+      if (chips > this.chipsOf(id)) return 'Teklif ettiğin kadar fişin yok.';
+      this.s.offers = this.s.offers.filter(o => !(o.from === id && o.key === x.key));
+      if (this.s.offers.filter(o => o.from === id).length >= 10) return 'En fazla 10 açık teklifin olabilir.';
+      this.s.offers.push({ no: ++this.s.offerNo, from: id, to: owner, key: x.key, chips, give, at: Date.now() });
+      this.log(`${this.nameOf(id)}, ${this.nameOf(owner)} oyuncusunun ${x.name} kağıdına teklif verdi.`);
+    } else if (op === 'cancel' || op === 'reject' || op === 'accept') {
+      const o = this.s.offers.find(o => o.no === Number(m.no));
+      if (!o) return 'Teklif artık geçerli değil.';
+      if (op === 'cancel') { if (o.from !== id) return 'Bu teklif senin değil.'; }
+      else if (o.to !== id) return 'Bu teklif sana değil.';
+      // Geçici engeller teklifi düşürmez: el bitince tekrar kabul edilebilir
+      if (op === 'accept') {
+        if (!this.free(id) || !this.free(o.from)) return 'Taraflardan biri şu an elde. El bitince tekrar dene.';
+        if ([o.key, ...o.give].some(k => this.s.staked[k])) return 'Kağıtlardan biri şu an masada. El bitince tekrar dene.';
+      }
+      this.s.offers = this.s.offers.filter(q => q !== o);
+      if (op === 'reject') this.log(`${this.nameOf(id)} ${PROP[o.key].name} teklifini reddetti.`);
+      if (op !== 'accept') return null;
+      const ok = this.s.props[o.key] === id && o.give.every(k => this.s.props[k] === o.from);
+      if (!ok) return 'Kağıtların sahibi değişmiş, teklif düştü.';
+      if (this.chipsOf(o.from) < o.chips) return 'Teklif verenin fişi artık yetmiyor, teklif düştü.';
+      this.addChips(o.from, -o.chips); this.addChips(id, o.chips);
+      this.moveProp(o.key, o.from);
+      for (const k of o.give) this.moveProp(k, id);
+      this.log(`Takas: ${PROP[o.key].name} → ${this.nameOf(o.from)}${o.chips ? ` (${o.chips} fiş)` : ''}${o.give.length ? ` + ${o.give.map(k => PROP[k].name).join(', ')} → ${this.nameOf(id)}` : ''}.`);
+      this.checkWin();
+    } else return 'Bilinmeyen işlem.';
+    return null;
+  }
+  // Fişi yetmeyen oyuncu sırası gelince kağıdını değerinin yarısıyla masaya koyar
+  stake(id, key) {
+    const s = this.s, p = this.find(id), x = PROP[key];
+    if (!p || !x) return 'Geçersiz.';
+    if (!this.inBetting() || s.toAct !== p.seat) return 'Kağıdı ancak sıra sendeyken koyabilirsin.';
+    if (s.props[key] !== id || s.staked[key]) return 'Bu kağıt senin değil ya da zaten masada.';
+    if (p.chips >= Math.max(s.currentBet - p.bet, this.mustOpen() ? MIN_BET : 1)) return 'Fişin yeterliyken kağıt koyamazsın.';
+    const v = stakeValue(key);
+    s.staked[key] = { id, v };
+    p.chips += v;
+    this.log(`${p.name} ${x.name} kağıdını masaya koydu (${v}).`);
+    return null;
+  }
+  // El sonunda: masadaki kağıtlar ve işletme gelirleri
+  settleHand() {
+    const s = this.s, res = s.result || {}, notes = [];
+    const won = {};
+    for (const w of res.winners || []) { const p = s.seats[w.seat]; if (p) won[p.id] = (won[p.id] || 0) + w.amount; }
+    for (const [k, st] of Object.entries(s.staked)) {
+      const owner = this.find(st.id), x = PROP[k];
+      delete s.staked[k];
+      if (!owner) continue;
+      // Koyduğu fişi kullanmadıysa (ya da kazandıysa) kağıt onda kalır, karşılığı fişten düşer
+      if (owner.chips >= st.v) { owner.chips -= st.v; continue; }
+      // Kullandıysa: elinde kalanı bankaya gider, kağıdı bu elde en çok kazanan kalan farkı ödeyip alır
+      const rest = st.v - owner.chips; owner.chips = 0;
+      // Kendi kağıdı geri dönen kazananın fişi farka yetmeyebilir: ödeyebilenler arasından en çok kazanan
+      const top = Object.entries(won).filter(([i, n]) => i !== st.id && n >= rest && this.find(i)?.chips >= rest).sort((a, b) => b[1] - a[1])[0];
+      const w = top && this.find(top[0]);
+      if (w) { w.chips -= rest; won[w.id] -= rest; this.moveProp(k, w.id); notes.push(`📜 ${x.icon} ${x.name} → ${w.name}`); }
+      else { this.moveProp(k, null); notes.push(`📜 ${x.icon} ${x.name} bankaya geçti`); }
+      this.log(notes[notes.length - 1].slice(3));
+    }
+    const income = [];
+    for (const p of this.players) {
+      if (!p.inHand) continue;
+      const inc = this.papersOf(p.id).reduce((t, k) => t + (PROP[k].income || 0), 0);
+      if (inc) { p.chips += inc; income.push({ seat: p.seat, name: p.name, amount: inc }); }
+    }
+    res.papers = notes; res.income = income;
+    this.checkWin();
+  }
+  checkWin() {
+    // El oynanırken sezon bitmez (pot yeni sezona taşınırdı); el sonunda settleHand tekrar bakar
+    if (this.inBetting()) return;
+    for (const id of new Set(Object.values(this.s.props))) {
+      const sets = this.setsOf(id);
+      if (sets.length >= SETS_TO_WIN) return this.endSeason(id, sets);
+    }
+  }
+  endSeason(id, sets) {
+    const s = this.s, name = this.nameOf(id);
+    const setNames = sets.map(c => COLORS.find(x => x.c === c).name);
+    s.champions.unshift({ name, season: s.season, sets: setNames, at: Date.now() });
+    s.champions = s.champions.slice(0, 20);
+    const text = `🏆 ${name} ${setNames.join(' + ')} setlerini tamamlayıp ${s.season}. sezonu kazandı! Yeni sezon başladı: herkes ${s.settings.startChips} fişle başlıyor.`;
+    s.season++;
+    s.bank = {}; s.props = {}; s.offers = []; s.staked = {};
+    for (const p of this.players) { p.chips = s.settings.startChips; this.account(p); }
+    s.announce = { text, at: Date.now() };
+    s.chat.push({ i: ++s.chatNo, name: '🏆 Sezon', seat: -1, bot: true, text, at: Date.now() });
+    this.log(text);
+  }
+  // Vade: geçince banka kağıtlara haciz koyar (ucuzdan pahalıya %80'e satar); borç kalırsa her gün %10 büyür
+  dueTick(now) {
+    let ch = false;
+    for (const [id, a] of Object.entries(this.s.bank)) {
+      if (!a.debt || !a.due || now <= a.due) continue;
+      const papers = this.papersOf(id).filter(k => !this.s.staked[k]).sort((x, y) => PROP[x].price - PROP[y].price);
+      for (const k of papers) {
+        if (a.debt <= 0) break;
+        const v = sellValue(k);
+        this.moveProp(k, null);
+        a.debt -= v; ch = true;
+        this.log(`Banka, ${this.nameOf(id)} oyuncusunun ${PROP[k].name} kağıdına haciz koydu (${v}).`);
+      }
+      if (a.debt <= 0) { if (a.debt < 0) this.addChips(id, -a.debt); a.debt = 0; a.due = 0; a.lateAt = 0; ch = true; continue; }
+      // İflas: hacizden sonra ne kağıdı ne fişi kalan oyuncunun borcu silinir, yeniden kredi çekip oyuna dönebilir
+      if (!this.papersOf(id).length && this.chipsOf(id) < 100 && !(this.find(id)?.inHand && this.inBetting())) {
+        this.log(`${this.nameOf(id)} iflas etti: ${a.debt} borcu silindi.`);
+        a.debt = 0; a.due = 0; a.lateAt = 0; ch = true; continue;
+      }
+      a.lateAt ||= a.due;
+      // Gecikme faizi sonsuza büyümesin (en fazla MAX_DEBT)
+      while (now - a.lateAt >= DAY) { a.debt = Math.min(MAX_DEBT, up100(a.debt * (1 + LOAN_RATE))); a.lateAt += DAY; ch = true; }
+    }
+    return ch;
   }
 
   addBot() {
@@ -413,6 +635,7 @@ export class Game {
     s.phase = 'handover';
     s.toAct = -1;
     s.currentBet = 0;
+    this.settleHand();
     for (const p of this.players) {
       p.bet = 0;
       if (p.leaving) this.unseat(p);
@@ -438,6 +661,7 @@ export class Game {
   // true dönerse durum değişti → yayınla
   tick(now) {
     const s = this.s;
+    if (now - (this.dueAt || 0) > 30e3) { this.dueAt = now; if (this.dueTick(now)) return true; }
     if (this.inBetting() && s.seats[s.toAct]?.bot && now >= (s.botAt || 0)) {
       const p = s.seats[s.toAct];
       const d = botDecide(this, p);
@@ -476,15 +700,21 @@ export class Game {
       seats: s.seats.map(p => p && {
         seat: p.seat, name: p.name, chips: p.chips, bet: p.bet, folded: p.folded, allIn: p.allIn,
         inHand: p.inHand, connected: p.connected, sitOut: p.sitOut, lastAction: p.lastAction, ready: !!p.ready,
-        debt: this.account(p).debt, isMe: p.id === id, isHost: p.id === s.hostId, isBot: !!p.bot,
+        debt: this.account(p).debt, papers: this.papersOf(p.id), sets: this.setsOf(p.id), isMe: p.id === id, isHost: p.id === s.hostId, isBot: !!p.bot,
         hole: p.id === id || (reveal && p.shown) ? p.hole : null,
         cardCount: p.inHand && !p.folded ? p.hole.length : 0,
       }),
       bank: this.ledger(id),
+      props: Object.fromEntries(Object.entries(s.props).map(([k, o]) => [k, { o: this.nameOf(o), me: o === id, st: !!s.staked[k] }])),
+      offers: s.offers.filter(o => o.from === id || o.to === id).map(o => ({
+        no: o.no, key: o.key, chips: o.chips, give: o.give, mine: o.from === id, from: this.nameOf(o.from), to: this.nameOf(o.to), at: o.at })),
+      champions: s.champions.slice(0, 8), season: s.season, announce: s.announce || null,
+      acct: s.bank[id] ? { chips: this.chipsOf(id), free: this.free(id), overdue: this.overdue(id), debt: s.bank[id].debt, due: s.bank[id].due || 0,
+        maxDraw: this.maxDraw(id), limit: this.creditLimit(id), sets: this.setsOf(id) } : null,
       me: null,
     };
     if (me) {
-      v.me = { seat: me.seat, isHost: id === s.hostId, sitOut: me.sitOut, canBank: this.canBank(me), maxCredit: MAX_CREDIT, legal: null };
+      v.me = { seat: me.seat, isHost: id === s.hostId, sitOut: me.sitOut, canBank: this.canBank(me), maxCredit: this.maxDraw(id), legal: null };
       if (this.inBetting() && s.toAct === me.seat) {
         const toCall = Math.min(s.currentBet - me.bet, me.chips);
         const maxTo = me.bet + me.chips;
@@ -493,6 +723,7 @@ export class Game {
           canRaise: !me.acted && maxTo > s.currentBet,
           minTo: Math.min(s.currentBet + s.minRaise, maxTo), maxTo,
           isBet: s.currentBet === 0, myBet: me.bet,
+          canStake: me.chips < Math.max(s.currentBet - me.bet, this.mustOpen() ? MIN_BET : 1) && this.papersOf(id).some(k => !s.staked[k]),
         };
       }
     }

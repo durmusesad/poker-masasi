@@ -6,8 +6,9 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=30">
-<link rel="stylesheet" href="phone.css?v=30" media="(max-width: 640px)">
+<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="phone.css?v=31" media="(max-width: 640px)">
+<link rel="stylesheet" href="market.css?v=31">
 <meta name="theme-color" content="#1a0306">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -103,6 +104,7 @@
 <dialog id="bankDlg">
   <form method="dialog" class="settings">
     <h2>Banka</h2>
+    <div id="bankStats" class="bank-stats" hidden></div>
     <div id="bankPick" class="bank-pick"></div>
     <div class="bank-sum"><span>Seçilen</span><b id="bankSum">0</b><button type="button" id="bankClear" class="btn small">Temizle</button></div>
     <p class="hint" id="bankNote"></p>
@@ -111,7 +113,7 @@
       <button type="button" id="bankDraw" class="btn primary">Kredi çek</button>
     </div>
     <div class="bank-book"><table>
-      <thead><tr><th>Oyuncu</th><th>Borç</th><th>Fiş</th><th>Kâr / zarar</th></tr></thead>
+      <thead><tr><th>Oyuncu</th><th>Borç</th><th>Fiş</th><th>Kağıtlar</th><th>Net</th></tr></thead>
       <tbody id="bankRows"></tbody>
     </table></div>
     <div class="row">
@@ -137,6 +139,6 @@
 
 <button id="standBtn" class="btn stand-btn" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M4 12h10M8 8l-4 4 4 4"/></svg><span class="long">⤴ Koltuktan kalk</span><span class="short">Kalk</span></button>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=30"></script>
+<script type="module" src="js/app.js?v=31"></script>
 </body>
 </html>

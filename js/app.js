@@ -1,4 +1,5 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=30';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=31';
+import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake, dueText } from './market.js?v=31';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -6,7 +7,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 30;   // sunucudaki VERSION ile aynı olmalı
+const VER = 31;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -134,6 +135,7 @@ const send = m => {
   // Sunucu her isteğe cevap verir; gelmiyorsa bağlantı ölmüştür
   setTimeout(() => { if (ws === w && !stopped && lastMsg < at) { toast('Bağlantı yenileniyor, tekrar dene'); lastActionKey = ''; reconnect(); } }, 3000);
 };
+initMarket({ send, toast, getView: () => view });
 // Sayfada hata olursa sunucu günlüğüne düşsün
 let reported = 0;
 const report = msg => { if (reported++ < 5 && ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'log', msg: `v${VER} ${innerWidth}x${innerHeight} ${String(msg).slice(0, 400)}` })); };
@@ -386,7 +388,7 @@ function render() {
   $('#pot').innerHTML = v.pot + betsOnTable > 0 && v.phase !== 'handover' ? `Pot <b>${fmt(v.pot + betsOnTable)}</b>` : '';
   let res = '';
   if (v.phase === 'handover' && v.result) {
-    res = v.result.winners.map(w => `<div><b>${esc(w.name)}</b> ${fmt(w.amount)} kazandı${w.hand ? ` · ${esc(w.hand)}` : ''}</div>`).join('');
+    res = v.result.winners.map(w => `<div><b>${esc(w.name)}</b> ${fmt(w.amount)} kazandı${w.hand ? ` · ${esc(w.hand)}` : ''}</div>`).join('') + resultExtraHTML(v.result);
   } else if (v.phase === 'waiting') {
     const seated = v.seats.filter(p => p && p.connected && !p.sitOut);
     const rd = seated.filter(p => p.ready).length;
@@ -447,6 +449,7 @@ function render() {
           <div class="info2">
             <div class="nm">${esc(p.name)}</div>
             <div class="ch">${fmt(p.chips)}</div>
+            ${papersRowHTML(p.papers, p.sets)}
             ${p.debt ? `<div class="debt">Borç ${fmt(p.debt)}</div>` : ''}
           </div>
           ${status ? `<div class="st">${status}</div>` : ''}
@@ -471,6 +474,7 @@ function render() {
   renderActions();
   renderChat();
   renderBank();
+  renderMarket(v);
   tickTimer();
 }
 
@@ -593,7 +597,7 @@ function renderActions() {
   const box = $('#actions');
   const me = v.me && v.seats[v.me.seat];
   const L = v.me && v.me.legal;
-  const key = JSON.stringify([v.seats.map(p => p && [p.ready, p.connected, p.sitOut]), v.me && v.me.seat, v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.bet, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length]);
+  const key = JSON.stringify([v.seats.map(p => p && [p.ready, p.connected, p.sitOut]), v.me && v.me.seat, v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.bet, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length, me && me.papers]);
   if (key === lastActionKey) return;
   lastActionKey = key;
   thrownSum = 0;
@@ -619,6 +623,7 @@ function renderActions() {
       <div class="act-l">${mine}${hint}</div>
       <div class="act-r">
         <div class="bet-guide" id="betGuide"></div>
+        ${stakeButtonHTML(L)}
         <div class="row main">
           <button class="btn fold" data-a="fold">Fold<small>elini bırak</small></button>
           ${L.toCall > 0
@@ -664,6 +669,7 @@ function renderActions() {
         : `Bet için çip sürükle ya da <b>check</b> · attığın: <b>${fmt(thrownSum)}</b>`;
       refreshMine();
     };
+    $('#stakeBtn')?.addEventListener('click', openStake);
     box.querySelector('[data-a="fold"]').onclick = () => send({ t: 'act', a: 'fold' });
     $('#checkBtn')?.addEventListener('click', () => send({ t: 'act', a: 'check' }));
     $('#raiseBtn').onclick = () => {
@@ -1000,28 +1006,42 @@ function renderBank() {
   if ($('#bankMini').innerHTML !== mini) $('#bankMini').innerHTML = mini;
   if (!$('#bankDlg').open) return;
   const me = v.me && v.seats[v.me.seat];
-  const key = JSON.stringify([list, v.me && v.me.canBank, me && me.chips, v.phase, pick]);
+  const a = v.acct;
+  const key = JSON.stringify([list, v.me && v.me.canBank, me && me.chips, v.phase, pick, a, Math.floor(Date.now() / 6e4)]);
   if (key === bankKey) return;
   bankKey = key;
-  $('#bankRows').innerHTML = list.map(a => `<tr class="${a.isMe ? 'mine' : ''}${a.seated ? '' : ' away'}">
-      <td>${esc(a.name)}${a.seated ? '' : '<small>kalktı</small>'}</td><td class="${a.debt ? 'owe' : ''}">${fmt(a.debt)}</td><td>${fmt(a.chips)}</td>
-      <td class="${a.net > 0 ? 'up' : a.net < 0 ? 'down' : ''}">${signed(a.net)}</td></tr>`).join('')
-    || '<tr><td colspan="4">Henüz kimse oturmadı.</td></tr>';
+  const start = v.settings.startChips;
+  $('#bankRows').innerHTML = list.map(r => `<tr class="${r.isMe ? 'mine' : ''}${r.seated ? '' : ' away'}">
+      <td>${esc(r.name)}${r.seated ? '' : '<small>kalktı</small>'}</td><td class="${r.debt ? 'owe' : ''}${r.due && r.due < Date.now() ? ' late' : ''}">${fmt(r.debt)}</td><td>${fmt(r.chips)}</td>
+      <td class="pap">${papersRowHTML(r.papers)}${r.sets ? `<b class="setn">${r.sets} set</b>` : ''}</td>
+      <td class="${r.net > start ? 'up' : r.net < start ? 'down' : ''}">${fmt(r.net)}</td></tr>`).join('')
+    || '<tr><td colspan="5">Henüz kimse oturmadı.</td></tr>';
   const sum = pickSum(), ok = !!(me && v.me.canBank);
   $('#bankPick').innerHTML = DENOMS.slice().reverse().map(([d, c]) =>
     `<button type="button" class="col" data-den="${d}" style="--c:${c}" ${ok ? '' : 'disabled'} aria-label="${fmt(d)}'lik çip ekle, seçili ${pick[d] || 0}">
        <span class="tchip-top"><span>${chipLabel(d)}</span></span>${pick[d] ? `<b class="cnt">${pick[d]}</b>` : ''}</button>`).join('');
   $('#bankSum').textContent = fmt(sum);
   $('#bankClear').disabled = !sum;
-  const debt = me ? me.debt : 0;
-  $('#bankDraw').disabled = !ok || !sum || sum > v.me.maxCredit;
+  const debt = a ? a.debt : 0, late = !!(a && a.overdue), maxC = v.me ? v.me.maxCredit : 0;
+  $('#bankStats').innerHTML = a ? `
+    <span><small>Borcun</small><b class="${debt ? 'owe' : ''}">${fmt(debt)}</b></span>
+    <span><small>Vade</small><b class="${late ? 'late' : ''}">${debt && a.due ? (late ? 'Geçti!' : dueText(a.due)) : '—'}</b></span>
+    <span><small>Çekebileceğin</small><b>${fmt(maxC)}</b></span>
+    <span><small>Borç sınırı</small><b>${fmt(a.limit)}</b></span>` : '';
+  $('#bankStats').hidden = !a;
+  $('#bankDraw').disabled = !ok || !sum || sum > maxC || late;
   $('#bankPay').disabled = !ok || !sum || sum > debt || sum > me.chips;
   $('#bankPay').hidden = !debt;
-  $('#bankNote').textContent = !me ? 'Kredi çekmek için önce bir koltuğa otur.'
+  const owe = n => Math.ceil(n * 11 / 1000) * 100;
+  const note = $('#bankNote');
+  note.classList.toggle('bad', late);
+  note.textContent = !me ? 'Kredi çekmek için önce bir koltuğa otur.'
     : !ok ? 'Elin sürüyor. El bitince ya da fold edince bankaya gelebilirsin.'
-    : sum > v.me.maxCredit ? `Tek seferde en fazla ${fmt(v.me.maxCredit)} çekebilirsin.`
-    : debt ? `Borcun ${fmt(debt)}. Çip seçip borcunu da ödeyebilirsin.`
-    : 'İstediğin çiplere dokun. Çektiğin kadar borç yazılır, herkes görür.';
+    : late ? `⚠ Vaden geçti: banka kağıtlarına haciz koyuyor (ucuzdan başlayarak %80'e satar), kalan borç her gün %10 büyür. Önce borcunu öde.`
+    : sum > maxC ? `En fazla ${fmt(maxC)} çekebilirsin. Sınır = başlangıç fişi + işletmelerinin %80'i (${fmt(a ? a.limit : start)}).`
+    : sum ? `${fmt(sum)} çekersen borcun +${fmt(owe(sum))} olur (%10 faiz peşin). Vade ${debt ? dueText(a.due) + ' sonra' : '3 gün'}.`
+    : debt ? `Borcun ${fmt(debt)} · vade ${dueText(a.due)} sonra. Vade geçerse banka kağıtlarına haciz koyar.`
+    : 'İstediğin çiplere dokun. Kredi %10 faizli, vadesi 3 gün; borcu herkes görür.';
 }
 function bankDo(op) {
   const cnt = { ...pick }, sum = pickSum(), sign = op === 'draw' ? 1 : -1;
