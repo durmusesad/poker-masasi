@@ -39,6 +39,7 @@ export const PROPS = [
 ].map(([key, icon, name, color, price]) => ({ key, icon, name, color, price, kind: 'tapu' })).concat([
   ['bufe', '🥪', 'Büfe', 21000, 1500], ['berber', '💈', 'Berber', 30000, 2100], ['kafe', '☕', 'Kafe', 45000, 3200],
   ['restoran', '🍽️', 'Restoran', 75000, 5400], ['kulup', '🪩', 'Gece kulübü', 120000, 8800], ['otel', '🏨', 'Otel', 180000, 13500],
+  ['avm', '🛍️', 'AVM', 240000, 17500],
   ['kumarhane', '🎰', 'Kumarhane', 300000, 23000],
 ].map(([key, icon, name, price, income]) => ({ key, icon, name, price, income, kind: 'lisans' })));
 // Prototipsiz: 'constructor', '__proto__' gibi anahtarlar kağıt sayılmasın

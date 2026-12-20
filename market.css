@@ -377,7 +377,7 @@ dialog.mkt.stake .mkt-lead { padding: 12px 14px 0; }
 /* ---------- Masaüstü dar / tablet ---------- */
 @media (max-width: 900px) {
   .mkt-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mkt-lics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mkt-lics { grid-template-columns: repeat(4, minmax(0, 1fr)); }   /* 8 işletme: 4+4 */
 }
 /* Geniş ekranda özet kartı tek satır */
 @media (min-width: 900px) {
