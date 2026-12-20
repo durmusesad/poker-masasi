@@ -411,13 +411,16 @@ export class Game {
       else { this.moveProp(k, null); notes.push(`📜 ${x.icon} ${x.name} bankaya geçti`); }
       this.log(notes[notes.length - 1].slice(3));
     }
-    const income = [];
+    const income = [], missed = [];
     for (const p of this.players) {
+      // İşletme geliri sadece oyuna GİRENE: bu elde pota kendi isteğiyle fiş koymuş olmalı (kartı görüp fold eden almaz)
       if (!p.inHand) continue;
       const inc = this.papersOf(p.id).reduce((t, k) => t + (PROP[k].income || 0), 0);
-      if (inc) { p.chips += inc; income.push({ seat: p.seat, name: p.name, amount: inc }); }
+      if (!inc) continue;
+      if (p.contrib > 0) { p.chips += inc; income.push({ seat: p.seat, name: p.name, amount: inc }); }
+      else missed.push({ seat: p.seat, name: p.name, amount: inc });
     }
-    res.papers = notes; res.income = income;
+    res.papers = notes; res.income = income; res.missedIncome = missed;
     this.creditTick();
     this.checkWin();
   }
