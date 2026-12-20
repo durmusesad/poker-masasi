@@ -249,7 +249,7 @@ export class Game {
       const chips = p ? p.chips + (live ? p.contrib : 0) : a.chips;
       const papers = this.papersOf(k), worth = papers.reduce((t, x) => t + sellValue(x), 0);
       return { name: p ? p.name : a.name, seated: !!p, isMe: k === id, debt: a.debt, chips, net: chips + worth - a.debt,
-        papers, sets: this.setsOf(k).length, score: a.score ?? SCORE_START, late: this.overdue(k) };
+        papers, sets: this.setsOf(k).length, score: a.score ?? SCORE_START, late: this.overdue(k), loan: this.loanInfo(k) };
     }).sort((x, y) => y.sets - x.sets || y.net - x.net);
   }
 

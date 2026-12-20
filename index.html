@@ -6,9 +6,9 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=32">
-<link rel="stylesheet" href="phone.css?v=32" media="(max-width: 640px)">
-<link rel="stylesheet" href="market.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="phone.css?v=33" media="(max-width: 640px)">
+<link rel="stylesheet" href="market.css?v=33">
 <meta name="theme-color" content="#1a0306">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -100,23 +100,31 @@
   </form>
 </dialog>
 
-<dialog id="bankDlg">
-  <form method="dialog" class="settings">
-    <h2>Banka</h2>
-    <div id="bankStats" class="bank-stats" hidden></div>
-    <div id="bankPick" class="bank-pick"></div>
-    <div class="bank-sum"><span>Seçilen</span><b id="bankSum">0</b><button type="button" id="bankClear" class="btn small">Temizle</button></div>
-    <p class="hint" id="bankNote"></p>
-    <div class="row bank-go">
-      <button type="button" id="bankPay" class="btn">Borç öde</button>
-      <button type="button" id="bankDraw" class="btn primary">Kredi çek</button>
-    </div>
-    <div class="bank-book"><table>
-      <thead><tr><th>Oyuncu</th><th>Borç</th><th>Not</th><th>Fiş</th><th>Kağıtlar</th><th>Net</th></tr></thead>
-      <tbody id="bankRows"></tbody>
-    </table></div>
-    <div class="row">
-      <button value="close" class="btn small">Kapat</button>
+<dialog id="bankDlg" class="bk" aria-labelledby="bkTitle">
+  <form method="dialog" class="bk-in">
+    <header class="bk-head">
+      <svg class="bk-logo" viewBox="0 0 48 40" aria-hidden="true"><path d="M24 2 45 13H3Z"/><path d="M3 14.5h42v3H3zM7 20h5v11H7zM17 20h5v11h-5zM26 20h5v11h-5zM36 20h5v11h-5zM4 32.5h40v2.5H4zM1 36h46v3H1z"/></svg>
+      <div class="bk-title"><h2 id="bkTitle">Banka</h2><small>Kredi, borç ve masa defteri</small></div>
+      <button value="close" class="bk-x" aria-label="Kapat">✕</button>
+    </header>
+    <div class="bk-scroll">
+      <section id="bankStats" class="bk-me" hidden></section>
+      <section class="bk-op" aria-label="Kredi çek ya da borç öde">
+        <div id="bankPick" class="bank-pick"></div>
+        <div class="bk-sum">
+          <span>Seçilen</span><b id="bankSum">0</b>
+          <button type="button" id="bankClear" class="bk-clear">Temizle</button>
+        </div>
+        <p class="bk-note" id="bankNote"></p>
+        <div class="bk-go">
+          <button type="button" id="bankPay" class="btn">Borç öde</button>
+          <button type="button" id="bankDraw" class="btn primary">Kredi çek</button>
+        </div>
+      </section>
+      <section class="bk-book">
+        <h3>Masa defteri <span id="bankCount"></span></h3>
+        <ol id="bankRows" class="bk-list"></ol>
+      </section>
     </div>
   </form>
 </dialog>
@@ -124,6 +132,6 @@
 
 <button id="standBtn" class="btn stand-btn" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M4 12h10M8 8l-4 4 4 4"/></svg><span class="long">⤴ Koltuktan kalk</span><span class="short">Kalk</span></button>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=32"></script>
+<script type="module" src="js/app.js?v=33"></script>
 </body>
 </html>

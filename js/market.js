@@ -1,5 +1,5 @@
 // Mal varlığı: tapular (renk setleri) ve işletme lisansları. Pencereler, plaka rozetleri, kağıt koyma, sezon duyurusu.
-import { COLORS, PROPS, PROP, sellValue, stakeValue } from './engine.js?v=32';
+import { COLORS, PROPS, PROP, sellValue, stakeValue } from './engine.js?v=33';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

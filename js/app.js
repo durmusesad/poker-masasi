@@ -1,5 +1,5 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=32';
-import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake } from './market.js?v=32';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=33';
+import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake } from './market.js?v=33';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -7,7 +7,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 32;   // sunucudaki VERSION ile aynı olmalı
+const VER = 33;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -998,51 +998,100 @@ const pickSum = () => compSum(pick);
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
 let bankKey = '';
 function openBank() { pick = {}; bankKey = ''; $('#bankDlg').showModal(); renderBank(); }
+// Kredi notu rozeti: halka 40 puanda dolar; 10 altı kırmızı, 20 ve üstü yeşil
+const SCORE_FULL = 40;
+const scoreTone = n => n < 10 ? 'low' : n < 20 ? 'mid' : 'high';
+function scoreRing(n, big) {
+  const r = 16, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, n / SCORE_FULL));
+  return `<span class="bk-score ${scoreTone(n)}${big ? ' big' : ''}" role="img" aria-label="Kredi notu ${n}">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><circle class="tr" cx="20" cy="20" r="${r}"/><circle class="fg" cx="20" cy="20" r="${r}"
+      stroke-dasharray="${(f * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 20 20)"/></svg><b>${n}</b></span>`;
+}
+// Vade çubuğu: 20 kutu; ilk 10 vade, sonraki 10 gecikme (sonunda haciz)
+function loanTrack(L) {
+  let h = '';
+  for (let k = 1; k <= 20; k++) h += `<i class="${k <= 10 ? 'v' : 'g'}${k <= L.age ? ' on' : ''}${k === Math.max(1, L.age) && L.age > 0 ? ' now' : ''}"></i>`;
+  return `<div class="bk-track${L.late ? ' late' : ''}" aria-hidden="true">${h}</div>`;
+}
 function renderBank() {
+  try { renderBankInner(); } catch (e) { console.error(e); report('renderBank: ' + (e && e.message)); }
+}
+function renderBankInner() {
   const v = view, list = v.bank || [];
   const debtors = list.filter(a => a.debt).sort((a, b) => b.debt - a.debt);
   const mini = debtors.slice(0, 5).map(a => `<span><i>${esc(a.name)}</i><b>${fmt(a.debt)}</b></span>`).join('') || '<span><i>Kimsenin borcu yok</i></span>';
   if ($('#bankMini').innerHTML !== mini) $('#bankMini').innerHTML = mini;
-  if (!$('#bankDlg').open) return;
+  const dlg = $('#bankDlg');
+  if (!dlg.open) return;
   const me = v.me && v.seats[v.me.seat];
   const a = v.acct;
-  const key = JSON.stringify([list, v.me && v.me.canBank, me && me.chips, v.phase, pick, a, Math.floor(Date.now() / 6e4)]);
+  const key = JSON.stringify([list, v.me && v.me.canBank, me && me.chips, v.phase, pick, a]);
   if (key === bankKey) return;
   bankKey = key;
   const start = v.settings.startChips;
-  $('#bankRows').innerHTML = list.map(r => `<tr class="${r.isMe ? 'mine' : ''}${r.seated ? '' : ' away'}">
-      <td>${esc(r.name)}${r.seated ? '' : '<small>kalktı</small>'}</td><td class="${r.debt ? 'owe' : ''}${r.late ? ' late' : ''}">${fmt(r.debt)}</td><td class="${r.score < 10 ? 'late' : ''}">${r.score}</td><td>${fmt(r.chips)}</td>
-      <td class="pap">${papersRowHTML(r.papers)}${r.sets ? `<b class="setn">${r.sets} set</b>` : ''}</td>
-      <td class="${r.net > start ? 'up' : r.net < start ? 'down' : ''}">${fmt(r.net)}</td></tr>`).join('')
-    || '<tr><td colspan="6">Henüz kimse oturmadı.</td></tr>';
+
+  // ---- Masa defteri: telefonda da tek sütun kart ----
+  $('#bankCount').textContent = list.length ? `· ${list.length} kişi` : '';
+  $('#bankRows').innerHTML = list.map(r => {
+    const diff = r.net - start, L = r.loan;
+    const tag = !r.debt ? '' : r.late ? `<em class="tag late">Gecikti · haciz ${L ? L.seizeIn : 0} el</em>` : `<em class="tag owe">Vade ${L ? L.left : 0} el</em>`;
+    return `<li class="bk-row${r.isMe ? ' mine' : ''}${r.seated ? '' : ' away'}${r.late ? ' late' : ''}">
+      ${scoreRing(r.score)}
+      <div class="who">
+        <div class="nm"><b>${esc(r.name)}</b>${r.isMe ? '<small class="me">sen</small>' : ''}${r.seated ? '' : '<small>kalktı</small>'}${r.sets ? `<small class="setn">🏆 ${r.sets} set</small>` : ''}</div>
+        <div class="pap">${papersRowHTML(r.papers) || '<span class="none">kağıt yok</span>'}${tag}</div>
+      </div>
+      <dl class="nums">
+        <div><dt>Fiş</dt><dd>${fmt(r.chips)}</dd></div>
+        <div><dt>Borç</dt><dd class="${r.debt ? (r.late ? 'late' : 'owe') : 'zero'}">${r.debt ? fmt(r.debt) : '—'}</dd></div>
+        <div><dt>Net</dt><dd class="${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${fmt(r.net)}</dd></div>
+      </dl>
+    </li>`;
+  }).join('') || '<li class="bk-empty">Henüz kimse oturmadı.</li>';
+
+  // ---- Çip seçimi ----
   const sum = pickSum(), ok = !!(me && v.me.canBank);
   $('#bankPick').innerHTML = DENOMS.slice().reverse().map(([d, c]) =>
     `<button type="button" class="col" data-den="${d}" style="--c:${c}" ${ok ? '' : 'disabled'} aria-label="${fmt(d)}'lik çip ekle, seçili ${pick[d] || 0}">
        <span class="tchip-top"><span>${chipLabel(d)}</span></span>${pick[d] ? `<b class="cnt">${pick[d]}</b>` : ''}</button>`).join('');
   $('#bankSum').textContent = fmt(sum);
   $('#bankClear').disabled = !sum;
+
+  // ---- Kendi kartın ----
   const debt = a ? a.debt : 0, late = !!(a && a.overdue), maxC = v.me ? v.me.maxCredit : 0, L = a && a.loan;
-  const dueTxt = !L ? '—' : L.late ? `Geçti · haciz ${L.seizeIn} el` : `${L.left} el`;
+  const score = a ? a.score : 10;
+  const status = !L ? `<b class="ok">Borcun yok</b><small>Not her el +1</small>`
+    : L.late ? `<b class="late">Vade geçti · %30</b><small>${L.seizeIn ? `Haciz: ${L.seizeIn} el` : 'Bu el haciz'} · not −5/el</small>`
+    : `<b class="owe">Vadeye ${L.left} el</b><small>Not −2/el</small>`;
   $('#bankStats').innerHTML = a ? `
-    <span><small>Kredi notu</small><b class="${a.score < 10 ? 'late' : ''}">${a.score}</b></span>
-    <span><small>Borcun</small><b class="${debt ? 'owe' : ''}">${fmt(debt)}</b></span>
-    <span><small>Vade</small><b class="${late ? 'late' : ''}">${dueTxt}</b></span>
-    <span><small>Çekebileceğin</small><b>${fmt(maxC)}</b></span>` : '';
+    <div class="bk-me-top">
+      ${scoreRing(score, true)}
+      <div class="bk-me-id"><small>Kredi notun</small><span>En fazla <b>${fmt(score * 1000)}</b> kredi</span></div>
+      <div class="bk-me-st${late ? ' late' : ''}">${status}</div>
+    </div>
+    <div class="bk-me-grid">
+      <div><small>Fişin</small><b>${fmt(a.chips)}</b></div>
+      <div><small>Borcun</small><b class="${debt ? (late ? 'late' : 'owe') : 'zero'}">${debt ? fmt(debt) : '—'}</b></div>
+      <div><small>Çekebileceğin</small><b class="${maxC ? 'g' : 'zero'}">${maxC ? fmt(maxC) : '—'}</b></div>
+    </div>
+    ${L ? `<div class="bk-due${late ? ' late' : ''}">${loanTrack(L)}<div class="bk-track-lbl"><span>Çekildi</span><span>Vade · 10. el</span><span>Haciz · 20. el</span></div></div>` : ''}` : '';
   $('#bankStats').hidden = !a;
   $('#bankDraw').disabled = !ok || !sum || sum > maxC || !!debt;
   $('#bankPay').disabled = !ok || !sum || sum > debt || sum > me.chips;
   $('#bankPay').hidden = !debt;
+  $('#bankDraw').hidden = !!debt && !!a;
+  $('#bankPay').classList.toggle('primary', !!debt);
   const owe = n => Math.ceil(n * 12 / 1000) * 100;
   const note = $('#bankNote');
   note.classList.toggle('bad', late);
   note.textContent = !me ? 'Kredi çekmek için önce bir koltuğa otur.'
     : !ok ? 'Elin sürüyor. El bitince ya da fold edince bankaya gelebilirsin.'
     : late ? `⚠ Vaden geçti: faiz %30'a çıktı, notun her el 5 düşüyor. ${L.seizeIn} el sonra banka kağıtlarına haciz koyar, yetmezse fişini alır; o da yetmezse iflas edersin.`
-    : debt && sum ? `Açık borcun varken yeni kredi çekilmez; seçtiğin çiplerle borcunu ödeyebilirsin.`
-    : sum > maxC ? `Kredi notun ${a ? a.score : 10}: en fazla ${fmt(maxC)} çekebilirsin (not × 1.000).`
+    : debt && sum ? (sum > debt ? `Borcun ${fmt(debt)}: fazlasını ödeyemezsin.` : sum > me.chips ? 'O kadar fişin yok.' : `${fmt(sum)} ödersen borcun ${fmt(debt - sum)} olur.`)
+    : debt ? `Borcun ${fmt(debt)} · vadeye ${L ? L.left : 0} el var. Ödemek için çip seç. Açık borç varken yeni kredi çekilmez.`
+    : sum > maxC ? `Kredi notun ${score}: en fazla ${fmt(maxC)} çekebilirsin (not × 1.000).`
     : sum ? `${fmt(sum)} çekersen borcun ${fmt(owe(sum))} olur (%20 faiz). Vade 10 el; bu sürede notun her el 2 düşer.`
-    : debt ? `Borcun ${fmt(debt)} · vadeye ${L ? L.left : 0} el var. Vade geçerse faiz %30 olur, 20. elde haciz.`
-    : 'Kredi notun borçsuz geçen her elde 1 artar; en fazla notun 1.000 katı çekebilirsin. Kredi %20 faizli, vadesi 10 el.';
+    : 'Çekmek istediğin çiplere dokun. Kredi %20 faizli, vadesi 10 el; 20. elde haciz.';
 }
 function bankDo(op) {
   const cnt = { ...pick }, sum = pickSum(), sign = op === 'draw' ? 1 : -1;
