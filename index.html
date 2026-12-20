@@ -6,9 +6,9 @@
 <title>Poker Masası — Arkadaşlarla Texas Hold'em</title>
 <meta name="description" content="Arkadaşlarınla tarayıcıdan, kayıt olmadan Texas Hold'em poker oyna.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♠</text></svg>">
-<link rel="stylesheet" href="style.css?v=31">
-<link rel="stylesheet" href="phone.css?v=31" media="(max-width: 640px)">
-<link rel="stylesheet" href="market.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="phone.css?v=32" media="(max-width: 640px)">
+<link rel="stylesheet" href="market.css?v=32">
 <meta name="theme-color" content="#1a0306">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -43,7 +43,6 @@
       <strong>Banka</strong>
       <span id="bankMini" class="vault-list"></span>
     </button>
-    <button id="settingsBtn" class="btn small" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"/></svg><span class="long">Masa ayarları</span><span class="short">Ayarlar</span></button>
     <button id="sitBtn" class="btn small"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span></span></button>
   </header>
   <div id="banner" class="banner" hidden></div>
@@ -113,7 +112,7 @@
       <button type="button" id="bankDraw" class="btn primary">Kredi çek</button>
     </div>
     <div class="bank-book"><table>
-      <thead><tr><th>Oyuncu</th><th>Borç</th><th>Fiş</th><th>Kağıtlar</th><th>Net</th></tr></thead>
+      <thead><tr><th>Oyuncu</th><th>Borç</th><th>Not</th><th>Fiş</th><th>Kağıtlar</th><th>Net</th></tr></thead>
       <tbody id="bankRows"></tbody>
     </table></div>
     <div class="row">
@@ -122,23 +121,9 @@
   </form>
 </dialog>
 
-<dialog id="settingsDlg">
-  <form method="dialog" class="settings">
-    <h2>Masa ayarları</h2>
-    <label>Başlangıç fişi <input name="startChips" type="number" min="1000" step="100"></label>
-    <label>Hamle süresi (sn) <input name="turnSec" type="number" min="10" max="300"></label>
-    <p class="hint">Kör bahis yok: her elde krupiyenin solundaki oyuncu ilk bahsi açar. En küçük bahis 100.</p>
-    <h3>Oyuncular</h3>
-    <ul id="playerList"></ul>
-    <div class="row">
-      <button value="cancel" class="btn">Kapat</button>
-      <button value="save" class="btn primary">Kaydet</button>
-    </div>
-  </form>
-</dialog>
 
 <button id="standBtn" class="btn stand-btn" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M4 12h10M8 8l-4 4 4 4"/></svg><span class="long">⤴ Koltuktan kalk</span><span class="short">Kalk</span></button>
 <div id="toast" class="toast" hidden></div>
-<script type="module" src="js/app.js?v=31"></script>
+<script type="module" src="js/app.js?v=32"></script>
 </body>
 </html>

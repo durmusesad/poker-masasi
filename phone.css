@@ -22,7 +22,7 @@ body { background: var(--bg); }
 .topbar .vault { color: var(--gold); }
 .topbar .vault svg { width: 22px; height: 22px; fill: currentColor; }
 .topbar .vault strong { font-size: 12px; font-weight: 700; color: inherit; }
-.topbar .chat-toggle { order: 1; } .topbar .vault { order: 2; } .topbar #sitBtn { order: 3; } .topbar #settingsBtn { order: 4; } .topbar .stand-btn { order: 5; }
+.topbar .chat-toggle { order: 1; } .topbar .vault { order: 2; } .topbar #sitBtn { order: 3; } .topbar .stand-btn { order: 5; }
 #chatBadge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; }
 
 /* Sohbet: klavye örtmesin diye ekranın üstünde açılır */

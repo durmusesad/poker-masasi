@@ -1,5 +1,5 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=31';
-import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake, dueText } from './market.js?v=31';
+import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=32';
+import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake } from './market.js?v=32';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -7,7 +7,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 31;   // sunucudaki VERSION ile aynı olmalı
+const VER = 32;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -466,7 +466,6 @@ function render() {
   applyAnims();
 
   // Üst bar
-  $('#settingsBtn').hidden = !(v.me && v.me.isHost);
   $('#sitBtn').hidden = !v.me;
   $('#standBtn').hidden = !v.me;
   if (v.me) $('#sitBtn span').textContent = v.me.sitOut ? (isPhone() ? 'Dön' : 'Oyuna dön') : (isPhone() ? 'Mola' : 'Mola ver');
@@ -1012,36 +1011,38 @@ function renderBank() {
   bankKey = key;
   const start = v.settings.startChips;
   $('#bankRows').innerHTML = list.map(r => `<tr class="${r.isMe ? 'mine' : ''}${r.seated ? '' : ' away'}">
-      <td>${esc(r.name)}${r.seated ? '' : '<small>kalktı</small>'}</td><td class="${r.debt ? 'owe' : ''}${r.due && r.due < Date.now() ? ' late' : ''}">${fmt(r.debt)}</td><td>${fmt(r.chips)}</td>
+      <td>${esc(r.name)}${r.seated ? '' : '<small>kalktı</small>'}</td><td class="${r.debt ? 'owe' : ''}${r.late ? ' late' : ''}">${fmt(r.debt)}</td><td class="${r.score < 10 ? 'late' : ''}">${r.score}</td><td>${fmt(r.chips)}</td>
       <td class="pap">${papersRowHTML(r.papers)}${r.sets ? `<b class="setn">${r.sets} set</b>` : ''}</td>
       <td class="${r.net > start ? 'up' : r.net < start ? 'down' : ''}">${fmt(r.net)}</td></tr>`).join('')
-    || '<tr><td colspan="5">Henüz kimse oturmadı.</td></tr>';
+    || '<tr><td colspan="6">Henüz kimse oturmadı.</td></tr>';
   const sum = pickSum(), ok = !!(me && v.me.canBank);
   $('#bankPick').innerHTML = DENOMS.slice().reverse().map(([d, c]) =>
     `<button type="button" class="col" data-den="${d}" style="--c:${c}" ${ok ? '' : 'disabled'} aria-label="${fmt(d)}'lik çip ekle, seçili ${pick[d] || 0}">
        <span class="tchip-top"><span>${chipLabel(d)}</span></span>${pick[d] ? `<b class="cnt">${pick[d]}</b>` : ''}</button>`).join('');
   $('#bankSum').textContent = fmt(sum);
   $('#bankClear').disabled = !sum;
-  const debt = a ? a.debt : 0, late = !!(a && a.overdue), maxC = v.me ? v.me.maxCredit : 0;
+  const debt = a ? a.debt : 0, late = !!(a && a.overdue), maxC = v.me ? v.me.maxCredit : 0, L = a && a.loan;
+  const dueTxt = !L ? '—' : L.late ? `Geçti · haciz ${L.seizeIn} el` : `${L.left} el`;
   $('#bankStats').innerHTML = a ? `
+    <span><small>Kredi notu</small><b class="${a.score < 10 ? 'late' : ''}">${a.score}</b></span>
     <span><small>Borcun</small><b class="${debt ? 'owe' : ''}">${fmt(debt)}</b></span>
-    <span><small>Vade</small><b class="${late ? 'late' : ''}">${debt && a.due ? (late ? 'Geçti!' : dueText(a.due)) : '—'}</b></span>
-    <span><small>Çekebileceğin</small><b>${fmt(maxC)}</b></span>
-    <span><small>Borç sınırı</small><b>${fmt(a.limit)}</b></span>` : '';
+    <span><small>Vade</small><b class="${late ? 'late' : ''}">${dueTxt}</b></span>
+    <span><small>Çekebileceğin</small><b>${fmt(maxC)}</b></span>` : '';
   $('#bankStats').hidden = !a;
-  $('#bankDraw').disabled = !ok || !sum || sum > maxC || late;
+  $('#bankDraw').disabled = !ok || !sum || sum > maxC || !!debt;
   $('#bankPay').disabled = !ok || !sum || sum > debt || sum > me.chips;
   $('#bankPay').hidden = !debt;
-  const owe = n => Math.ceil(n * 11 / 1000) * 100;
+  const owe = n => Math.ceil(n * 12 / 1000) * 100;
   const note = $('#bankNote');
   note.classList.toggle('bad', late);
   note.textContent = !me ? 'Kredi çekmek için önce bir koltuğa otur.'
     : !ok ? 'Elin sürüyor. El bitince ya da fold edince bankaya gelebilirsin.'
-    : late ? `⚠ Vaden geçti: banka kağıtlarına haciz koyuyor (ucuzdan başlayarak %80'e satar), kalan borç her gün %10 büyür. Önce borcunu öde.`
-    : sum > maxC ? `En fazla ${fmt(maxC)} çekebilirsin. Sınır = başlangıç fişi + işletmelerinin %80'i (${fmt(a ? a.limit : start)}).`
-    : sum ? `${fmt(sum)} çekersen borcun +${fmt(owe(sum))} olur (%10 faiz peşin). Vade ${debt ? dueText(a.due) + ' sonra' : '3 gün'}.`
-    : debt ? `Borcun ${fmt(debt)} · vade ${dueText(a.due)} sonra. Vade geçerse banka kağıtlarına haciz koyar.`
-    : 'İstediğin çiplere dokun. Kredi %10 faizli, vadesi 3 gün; borcu herkes görür.';
+    : late ? `⚠ Vaden geçti: faiz %30'a çıktı, notun her el 5 düşüyor. ${L.seizeIn} el sonra banka kağıtlarına haciz koyar, yetmezse fişini alır; o da yetmezse iflas edersin.`
+    : debt && sum ? `Açık borcun varken yeni kredi çekilmez; seçtiğin çiplerle borcunu ödeyebilirsin.`
+    : sum > maxC ? `Kredi notun ${a ? a.score : 10}: en fazla ${fmt(maxC)} çekebilirsin (not × 1.000).`
+    : sum ? `${fmt(sum)} çekersen borcun ${fmt(owe(sum))} olur (%20 faiz). Vade 10 el; bu sürede notun her el 2 düşer.`
+    : debt ? `Borcun ${fmt(debt)} · vadeye ${L ? L.left : 0} el var. Vade geçerse faiz %30 olur, 20. elde haciz.`
+    : 'Kredi notun borçsuz geçen her elde 1 artar; en fazla notun 1.000 katı çekebilirsin. Kredi %20 faizli, vadesi 10 el.';
 }
 function bankDo(op) {
   const cnt = { ...pick }, sum = pickSum(), sign = op === 'draw' ? 1 : -1;
@@ -1191,19 +1192,4 @@ $('#sitBtn').onclick = () => send({ t: 'sit', out: !view.me.sitOut });
 $('#standBtn').onclick = () => send({ t: 'stand' });
 $('#seats').addEventListener('click', e => { const b = e.target.closest('[data-take]'); if (b) send({ t: 'take', seat: +b.dataset.take }); });
 
-const dlg = $('#settingsDlg');
-$('#settingsBtn').onclick = () => {
-  const f = dlg.querySelector('form');
-  for (const k of ['startChips', 'turnSec']) f.elements[k].value = view.settings[k];
-  $('#playerList').innerHTML = view.seats.filter(Boolean).map(p =>
-    `<li><span>${esc(p.name)} · ${fmt(p.chips)}</span>${p.isMe ? '' : `<button type="button" class="btn small" data-kick="${p.seat}">Çıkar</button>`}</li>`).join('');
-  $('#playerList').querySelectorAll('[data-kick]').forEach(b => b.onclick = () => { send({ t: 'kick', seat: +b.dataset.kick }); b.closest('li').remove(); });
-  dlg.showModal();
-};
-dlg.addEventListener('close', () => {
-  if (dlg.returnValue !== 'save') return;
-  const f = dlg.querySelector('form');
-  send({ t: 'settings', v: Object.fromEntries(['startChips', 'turnSec'].map(k => [k, f.elements[k].value])) });
-  toast('Ayarlar kaydedildi');
-});
 

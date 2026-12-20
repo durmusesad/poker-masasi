@@ -2,7 +2,7 @@
 // Tek masa: oyun motoru burada çalışır, oyuncular WebSocket ile bağlanır.
 import { Game } from '../js/engine.js';
 
-const VERSION = 31;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
+const VERSION = 32;                 // sayfa sürümü: eski sayfa açık olan kendini yeniler
 const OFF_LIMIT = 10e3;             // sadece sunucu yeniden başlayınca: oyuncuların geri bağlanma payı
 const SILENT_LIMIT = 12e3;          // bu kadar süre ses vermeyen bağlantı kopmuş sayılır (nabız 4 sn'de bir)
 const ORIGINS = ['https://durmusesad.github.io', 'http://localhost:8765'];
@@ -134,14 +134,6 @@ export class PokerTable {
       case 'sit': g.setSitOut(id, !!m.out); break;
       case 'leave': g.removePlayer(id); break;
       case 'chat': err = g.addChat(id, m.text); break;
-      case 'settings': if (isHost) g.updateSettings(m.v || {}); break;
-      case 'kick': if (isHost) {
-        const p = g.s.seats[m.seat];
-        if (p && p.id !== id) {
-          g.removePlayer(p.id); this.sendTo(p.id, { t: 'kicked' });
-          for (const [w, i] of this.conns) if (i === p.id) { this.conns.delete(w); try { w.close(1000, 'kicked'); } catch { } }
-        }
-      } break;
       default: return;
     }
     if (err) this.sendTo(id, { t: 'err', msg: err });
@@ -161,6 +153,10 @@ export class PokerTable {
     }
   }
 
+  // Boş masada sıfırlanacak bir şey kaldı mı
+  used(s) {
+    return !!(s.handNo || s.chat.length || Object.keys(s.bank).length || Object.keys(s.props).length || s.offers.length || s.champions.length || s.season > 1 || s.log.length);
+  }
   tick() {
     const now = Date.now();
     // Sessizce kopan bağlantılar (internet gitti, telefon kilitlendi)
@@ -174,12 +170,8 @@ export class PokerTable {
       if (p.leaving) { if (!g.inBetting()) { g.unseat(p); ch = true; } }
       else { g.removePlayer(p.id); ch = true; }
     }
-    // Masada kimse kalmadıysa yeni masa (bankadaki fişler ve borçlar durur)
-    if (!g.players.length && g.s.handNo) {
-      const keep = ['bank', 'props', 'offers', 'offerNo', 'champions', 'season', 'announce'];
-      const ng = new Game(); for (const k of keep) if (g.s[k] !== undefined) ng.s[k] = g.s[k];
-      this.game = ng; ch = true;
-    }
+    // Masada oturan kimse kalmadıysa HER ŞEY sıfırlanır: borçlar, fişler, kredi notları, tapular, teklifler, sohbet, sezonlar
+    if (!g.players.length && this.used(g.s)) { this.game = new Game(); ch = true; }
     if (ch) this.broadcast();
     // Kimse bağlı değilse ve masa boşsa zamanlayıcıyı durdur (Durable Object uyuyabilsin)
     if (!this.conns.size && !this.game.players.some(p => p.offAt && now - p.offAt <= OFF_LIMIT)) this.stop();

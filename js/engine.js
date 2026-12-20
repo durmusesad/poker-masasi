@@ -4,11 +4,16 @@ const SUITS = 'shdc';
 export const MAX_SEATS = 5;
 export const MIN_BET = 100;   // en küçük çip: en küçük bahis/arttırma
 const CHIPS = [100, 200, 500, 1000, 2000];
-const MAX_CREDIT = 100000;   // tek seferde çekilebilecek en fazla kredi
-const MAX_DEBT = 1e6;        // gecikme faiziyle borç en fazla buraya kadar büyür
-const DAY = 864e5;
-const LOAN_RATE = 0.1;       // çekilen krediye peşin %10 faiz; vade geçince her gün %10 daha
-const LOAN_DAYS = 3;         // borç vadesi (gün)
+// Kredi notu: herkes 10 ile başlar, borçsuz geçen her elde +1; en fazla notun 1000 katı kredi çekilir
+const START_CHIPS = 20500;   // herkes 20.500 fişle başlar (sabit)
+const TURN_SEC = 30;         // hamle süresi (sabit)
+const SCORE_START = 10;
+const SCORE_MULT = 1000;
+const LOAN_RATE = 0.2;       // kredi %20 faizli (peşin borca yazılır)
+const LATE_RATE = 0.3;       // vade geçince faiz %30'a çıkar
+const LOAN_HANDS = 10;       // vade: 10 el; bu sürede her el not −2
+const SEIZE_HANDS = 20;      // 20. elin sonunda hâlâ borç varsa haciz, yetmezse iflas
+const SCORE_LOAN = -2, SCORE_LATE = -5;
 const SELL_RATE = 0.8;       // kağıt bankaya değerinin %80'ine satılır
 const STAKE_RATE = 0.5;      // masaya konan kağıt değerinin yarısı sayılır
 const SETS_TO_WIN = 2;       // 2 renk setini tamamlayan sezonu kazanır
@@ -32,9 +37,9 @@ export const PROPS = [
   ['balon', '🎈', 'Balon', 'hava', 14000], ['heli', '🚁', 'Helikopter', 'hava', 28000], ['ucak', '✈️', 'Özel uçak', 'hava', 45000],
   ['bag', '🍇', 'Bağ evi', 'arazi', 18000], ['ciftlik', '🌾', 'Çiftlik', 'arazi', 35000], ['ada', '🏝️', 'Özel ada', 'arazi', 60000],
 ].map(([key, icon, name, color, price]) => ({ key, icon, name, color, price, kind: 'tapu' })).concat([
-  ['bufe', '🥪', 'Büfe', 10000, 500], ['berber', '💈', 'Berber', 18000, 800], ['kafe', '☕', 'Kafe', 25000, 1200],
-  ['restoran', '🍽️', 'Restoran', 60000, 2900], ['kulup', '🪩', 'Gece kulübü', 100000, 5000], ['otel', '🏨', 'Otel', 150000, 7800],
-  ['kumarhane', '🎰', 'Kumarhane', 300000, 16000],
+  ['bufe', '🥪', 'Büfe', 21000, 1500], ['berber', '💈', 'Berber', 30000, 2100], ['kafe', '☕', 'Kafe', 45000, 3200],
+  ['restoran', '🍽️', 'Restoran', 75000, 5400], ['kulup', '🪩', 'Gece kulübü', 120000, 8800], ['otel', '🏨', 'Otel', 180000, 13500],
+  ['kumarhane', '🎰', 'Kumarhane', 300000, 23000],
 ].map(([key, icon, name, price, income]) => ({ key, icon, name, price, income, kind: 'lisans' })));
 // Prototipsiz: 'constructor', '__proto__' gibi anahtarlar kağıt sayılmasın
 export const PROP = Object.assign(Object.create(null), Object.fromEntries(PROPS.map(x => [x.key, x])));
@@ -109,23 +114,29 @@ export function bestHand(cards) {
 export class Game {
   constructor(saved) {
     this.s = saved || {
-      settings: { startChips: 20500, sb: 100, bb: 200, turnSec: 30 },
+      settings: {},
       seats: Array(MAX_SEATS).fill(null),
       hostId: null, started: false, button: -1, phase: 'waiting',
       board: [], deck: [], currentBet: 0, minRaise: 0, toAct: -1,
       handNo: 0, log: [], result: null, turnDeadline: 0, nextHandAt: 0,
     };
+    // Masa ayarları sabit: kimse değiştiremez
+    this.s.settings = { startChips: START_CHIPS, sb: 100, bb: 200, turnSec: TURN_SEC };
     this.s.chat ||= [];
     this.s.chatNo ||= 0;
-    this.s.bank ||= {};   // id -> { name, start, debt, chips, seen, due, lateAt }: masadan kalksa da fişi ve borcu durur
+    this.s.bank ||= {};   // id -> { name, start, debt, chips, seen, score, loanAt, late }: masadan kalksa da fişi, borcu ve notu durur
     this.s.props ||= {};  // kağıt -> sahibinin kimliği (yoksa bankada)
     this.s.offers ||= []; // takas teklifleri
     this.s.offerNo ||= 0;
     this.s.staked ||= {}; // bu elde masaya konan kağıtlar: kağıt -> { id, v }
     this.s.champions ||= [];
     this.s.season ||= 1;
-    // Eski borçlara vade yaz
-    for (const a of Object.values(this.s.bank)) if (a.debt && !a.due) a.due = Date.now() + LOAN_DAYS * DAY;
+    // Eski (günlü vadeli) hesapları yeni kredi notu düzenine geçir: eski borcun vadesi şimdiden başlar
+    for (const a of Object.values(this.s.bank)) {
+      if (a.score == null) a.score = SCORE_START;
+      if (a.debt && a.loanAt == null) a.loanAt = this.s.handNo;
+      delete a.due; delete a.lateAt;
+    }
     for (const p of this.players) this.account(p);
   }
 
@@ -184,7 +195,7 @@ export class Game {
   // Net durum = elindeki fiş - borç - başlangıç fişi
   account(p) {
     const start = this.s.settings.startChips;
-    return (this.s.bank[p.id] ||= { name: p.name, start, debt: 0, chips: start, seen: Date.now() });
+    return (this.s.bank[p.id] ||= { name: p.name, start, debt: 0, chips: start, seen: Date.now(), score: SCORE_START });
   }
   // Koltuğu boşalt; fişi hesabında kalır, geri oturunca aynı fişle devam eder
   unseat(p) {
@@ -192,7 +203,7 @@ export class Game {
     Object.assign(a, { name: p.name, chips: p.chips, seen: Date.now() });
     this.s.seats[p.seat] = null;
     // Hiç kazanıp kaybetmemiş ve borcu olmayanı tutmaya gerek yok; defter en fazla 60 kişi
-    if (p.bot || (!a.debt && a.chips === a.start && !this.papersOf(p.id).length)) this.dropAccount(p.id);
+    if (p.bot || (!a.debt && a.chips === a.start && a.score === SCORE_START && !this.papersOf(p.id).length)) this.dropAccount(p.id);
     const away = Object.keys(this.s.bank).filter(id => !this.find(id));
     if (away.length > 60) this.dropAccount(away.sort((x, y) => this.s.bank[x].seen - this.s.bank[y].seen)[0]);
     this.log(`${p.name} masadan kalktı.`);
@@ -215,18 +226,17 @@ export class Game {
     const amt = this.chipSum(cnt), a = this.account(p);
     if (!amt) return 'Önce çip seç.';
     if (op === 'draw') {
-      if (this.overdue(p.id)) return 'Vadesi geçmiş borcun var: önce onu öde.';
+      if (a.debt) return 'Önce açık borcunu kapat: aynı anda tek kredi.';
       const max = this.maxDraw(p.id);
-      if (amt > max) return max ? `En fazla ${max} çekebilirsin (borç sınırı: başlangıç fişi + işletmelerinin satış değeri).` : 'Borç sınırına ulaştın. İşletme alırsan sınırın büyür.';
+      if (amt > max) return max ? `Kredi notun ${a.score}: en fazla ${max} çekebilirsin.` : 'Kredi notun çok düşük. Borçsuz geçen her elde 1 artar.';
       const owe = up100(amt * (1 + LOAN_RATE));
-      p.chips += amt; a.debt += owe;
-      if (!a.due) a.due = Date.now() + LOAN_DAYS * DAY;
-      this.log(`${p.name} bankadan ${amt} kredi çekti (borç +${owe}).`);
+      p.chips += amt; a.debt = owe; a.loanAt = this.s.handNo; a.late = false;
+      this.log(`${p.name} bankadan ${amt} kredi çekti (borç ${owe}, vade ${LOAN_HANDS} el).`);
     } else if (op === 'pay') {
       if (amt > a.debt) return 'Borcundan fazlasını ödeyemezsin.';
       if (amt > p.chips) return 'O kadar fişin yok.';
       p.chips -= amt; a.debt -= amt;
-      if (!a.debt) { a.due = 0; a.lateAt = 0; }
+      if (!a.debt) this.clearLoan(a);
       this.log(`${p.name} bankaya ${amt} ödedi.`);
     } else return 'Bilinmeyen işlem.';
     return null;
@@ -239,7 +249,7 @@ export class Game {
       const chips = p ? p.chips + (live ? p.contrib : 0) : a.chips;
       const papers = this.papersOf(k), worth = papers.reduce((t, x) => t + sellValue(x), 0);
       return { name: p ? p.name : a.name, seated: !!p, isMe: k === id, debt: a.debt, chips, net: chips + worth - a.debt,
-        papers, sets: this.setsOf(k).length, due: a.debt ? a.due : 0 };
+        papers, sets: this.setsOf(k).length, score: a.score ?? SCORE_START, late: this.overdue(k) };
     }).sort((x, y) => y.sets - x.sets || y.net - x.net);
   }
 
@@ -251,12 +261,54 @@ export class Game {
   nameOf(id) { return this.find(id)?.name || this.s.bank[id]?.name || '?'; }
   // Elin içinde değilse (ya da masada değilse) alışveriş serbest
   free(id) { const p = this.find(id); return !p || this.canBank(p); }
-  overdue(id) { const a = this.s.bank[id]; return !!(a && a.debt && a.due && Date.now() > a.due); }
-  // Sadece işletme lisansları teminat sayılır: tapular sayılsaydı borçla hiç el oynamadan 2 set alınabiliyordu
-  creditLimit(id) { return this.s.settings.startChips + this.papersOf(id).filter(k => PROP[k].kind === 'lisans').reduce((t, k) => t + sellValue(k), 0); }
+  overdue(id) { const a = this.s.bank[id]; return !!(a && a.debt && a.late); }
+  // Kredi sınırı yalnızca nota bağlı: not × 1000
+  creditLimit(id) { const a = this.s.bank[id]; return Math.max(0, a ? a.score ?? SCORE_START : SCORE_START) * SCORE_MULT; }
   maxDraw(id) {
-    const a = this.s.bank[id]; if (!a || this.overdue(id)) return 0;
-    return Math.max(0, Math.min(MAX_CREDIT, Math.floor((this.creditLimit(id) - a.debt) / (1 + LOAN_RATE) / 100) * 100));
+    const a = this.s.bank[id]; if (!a || a.debt) return 0;
+    return Math.floor(this.creditLimit(id) / 100) * 100;
+  }
+  // Kalan vade (el): vadeden önce pozitif; geçtiyse hacze kalan el sayısı negatif değil, ayrı verilir
+  loanInfo(id) {
+    const a = this.s.bank[id]; if (!a || !a.debt) return null;
+    const age = this.s.handNo - a.loanAt;
+    return { age, left: Math.max(0, LOAN_HANDS - age), seizeIn: Math.max(0, SEIZE_HANDS - age), late: !!a.late };
+  }
+  clearLoan(a) { a.debt = 0; a.loanAt = null; a.late = false; }
+  // Her el sonunda: kredi notu ve vade. Borçsuz ve masada oturan +1; borçlu vade içinde −2, vade geçince −5.
+  // 10. elin sonunda borç kalırsa faiz %30'a çıkar; 20. elin sonunda kağıtlara haciz, yetmezse fiş, o da yetmezse iflas.
+  creditTick() {
+    const s = this.s;
+    for (const [id, a] of Object.entries(s.bank)) {
+      a.score ??= SCORE_START;
+      if (!a.debt) { if (this.find(id)) a.score++; continue; }
+      const age = s.handNo - a.loanAt;
+      if (age <= 0) continue;   // krediyi bu el sürerken (fold edip) çektiyse bu el sayılmaz
+      a.score = Math.max(0, a.score + (age > LOAN_HANDS ? SCORE_LATE : SCORE_LOAN));
+      if (age >= LOAN_HANDS && !a.late) {
+        a.late = true;
+        a.debt = up100(a.debt * (1 + LATE_RATE) / (1 + LOAN_RATE));
+        this.log(`${this.nameOf(id)} kredisinin vadesini kaçırdı: faiz %30'a çıktı, borç ${a.debt}.`);
+      }
+      if (age >= SEIZE_HANDS) this.seize(id, a);
+    }
+  }
+  seize(id, a) {
+    const papers = this.papersOf(id).filter(k => !this.s.staked[k]).sort((x, y) => PROP[x].price - PROP[y].price);
+    for (const k of papers) {
+      if (a.debt <= 0) break;
+      const v = sellValue(k);
+      this.moveProp(k, null);
+      a.debt -= v;
+      this.log(`Banka, ${this.nameOf(id)} oyuncusunun ${PROP[k].name} kağıdına haciz koydu (${v}).`);
+    }
+    if (a.debt < 0) this.addChips(id, -a.debt);
+    if (a.debt > 0) {
+      const have = this.chipsOf(id);
+      if (have >= a.debt) { this.addChips(id, -a.debt); this.log(`Banka, ${this.nameOf(id)} oyuncusunun fişinden ${a.debt} tahsil etti.`); }
+      else { this.addChips(id, -have); this.log(`${this.nameOf(id)} iflas etti: fişi sıfırlandı, kalan ${a.debt - have} borcu silindi.`); }
+    }
+    this.clearLoan(a);
   }
   dropAccount(id) {
     for (const k of this.papersOf(id)) delete this.s.props[k];
@@ -366,6 +418,7 @@ export class Game {
       if (inc) { p.chips += inc; income.push({ seat: p.seat, name: p.name, amount: inc }); }
     }
     res.papers = notes; res.income = income;
+    this.creditTick();
     this.checkWin();
   }
   checkWin() {
@@ -389,32 +442,6 @@ export class Game {
     s.chat.push({ i: ++s.chatNo, name: '🏆 Sezon', seat: -1, bot: true, text, at: Date.now() });
     this.log(text);
   }
-  // Vade: geçince banka kağıtlara haciz koyar (ucuzdan pahalıya %80'e satar); borç kalırsa her gün %10 büyür
-  dueTick(now) {
-    let ch = false;
-    for (const [id, a] of Object.entries(this.s.bank)) {
-      if (!a.debt || !a.due || now <= a.due) continue;
-      const papers = this.papersOf(id).filter(k => !this.s.staked[k]).sort((x, y) => PROP[x].price - PROP[y].price);
-      for (const k of papers) {
-        if (a.debt <= 0) break;
-        const v = sellValue(k);
-        this.moveProp(k, null);
-        a.debt -= v; ch = true;
-        this.log(`Banka, ${this.nameOf(id)} oyuncusunun ${PROP[k].name} kağıdına haciz koydu (${v}).`);
-      }
-      if (a.debt <= 0) { if (a.debt < 0) this.addChips(id, -a.debt); a.debt = 0; a.due = 0; a.lateAt = 0; ch = true; continue; }
-      // İflas: hacizden sonra ne kağıdı ne fişi kalan oyuncunun borcu silinir, yeniden kredi çekip oyuna dönebilir
-      if (!this.papersOf(id).length && this.chipsOf(id) < 100 && !(this.find(id)?.inHand && this.inBetting())) {
-        this.log(`${this.nameOf(id)} iflas etti: ${a.debt} borcu silindi.`);
-        a.debt = 0; a.due = 0; a.lateAt = 0; ch = true; continue;
-      }
-      a.lateAt ||= a.due;
-      // Gecikme faizi sonsuza büyümesin (en fazla MAX_DEBT)
-      while (now - a.lateAt >= DAY) { a.debt = Math.min(MAX_DEBT, up100(a.debt * (1 + LOAN_RATE))); a.lateAt += DAY; ch = true; }
-    }
-    return ch;
-  }
-
   addBot() {
     const used = new Set(this.players.map(p => p.name));
     const name = BOT_NAMES.find(n => !used.has(n)) || `Bot ${this.s.handNo}${this.players.length}`;
@@ -650,18 +677,9 @@ export class Game {
     if (p) p.sitOut = !!v;
   }
 
-  updateSettings(o) {
-    const st = this.s.settings;
-    const num = (v, min, max, d) => { v = Math.floor(Number(v)); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d; };
-    const r = v => Math.max(100, Math.round(v / 100) * 100);   // en küçük çip 100
-    st.startChips = r(num(o.startChips, 1000, 1e8, st.startChips));
-    st.turnSec = num(o.turnSec, 10, 300, st.turnSec);
-  }
-
   // true dönerse durum değişti → yayınla
   tick(now) {
     const s = this.s;
-    if (now - (this.dueAt || 0) > 30e3) { this.dueAt = now; if (this.dueTick(now)) return true; }
     if (this.inBetting() && s.seats[s.toAct]?.bot && now >= (s.botAt || 0)) {
       const p = s.seats[s.toAct];
       const d = botDecide(this, p);
@@ -709,8 +727,8 @@ export class Game {
       offers: s.offers.filter(o => o.from === id || o.to === id).map(o => ({
         no: o.no, key: o.key, chips: o.chips, give: o.give, mine: o.from === id, from: this.nameOf(o.from), to: this.nameOf(o.to), at: o.at })),
       champions: s.champions.slice(0, 8), season: s.season, announce: s.announce || null,
-      acct: s.bank[id] ? { chips: this.chipsOf(id), free: this.free(id), overdue: this.overdue(id), debt: s.bank[id].debt, due: s.bank[id].due || 0,
-        maxDraw: this.maxDraw(id), limit: this.creditLimit(id), sets: this.setsOf(id) } : null,
+      acct: s.bank[id] ? { chips: this.chipsOf(id), free: this.free(id), overdue: this.overdue(id), debt: s.bank[id].debt, loan: this.loanInfo(id),
+        score: s.bank[id].score ?? SCORE_START, maxDraw: this.maxDraw(id), limit: this.creditLimit(id), sets: this.setsOf(id) } : null,
       me: null,
     };
     if (me) {

@@ -266,7 +266,7 @@ dialog.mkt.stake .mkt-lead { padding: 12px 14px 0; }
 /* ---------- Telefon ---------- */
 @media (max-width: 640px) {
   /* Alt çubuk: Ayarlar ve Mola yerine Tapu ve İşletme */
-  .topbar #settingsBtn, .topbar #sitBtn { display: none !important; }
+  .topbar #sitBtn { display: none !important; }
   .topbar #deedBtn { order: 3; } .topbar #bizBtn { order: 4; }
   .topbar .mkt-btn { color: #f0d27a; }
   .topbar .mkt-badge { top: 2px; right: auto; left: calc(50% + 6px); }

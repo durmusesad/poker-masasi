@@ -1,5 +1,5 @@
 // Mal varlığı: tapular (renk setleri) ve işletme lisansları. Pencereler, plaka rozetleri, kağıt koyma, sezon duyurusu.
-import { COLORS, PROPS, PROP, sellValue, stakeValue } from './engine.js?v=31';
+import { COLORS, PROPS, PROP, sellValue, stakeValue } from './engine.js?v=32';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -66,7 +66,7 @@ const ICON_BIZ = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d
 
 export function initMarket(c) {
   ctx = c;
-  const bar = $('.topbar'), anchor = $('#settingsBtn');
+  const bar = $('.topbar'), anchor = $('#sitBtn');
   const mk = (id, ic, long, short, m) => {
     const b = document.createElement('button');
     b.id = id; b.type = 'button'; b.className = 'btn small mkt-btn';
@@ -174,7 +174,7 @@ function summaryHTML(v) {
     ${mode === 'lisans' ? `<div><small>Her el</small><b class="g">+${fmt(income)}</b></div>` : `<div><small>Sezon</small><b>${v.season || 1}</b></div>`}
   </div>
   ${!a ? '<p class="mkt-note">Alım satım için önce masaya otur.</p>'
-    : a.overdue ? '<p class="mkt-note bad">⚠ Vadesi geçmiş borcun var: banka kağıtlarına haciz koyuyor, alım yapamazsın.</p>'
+    : a.overdue ? '<p class="mkt-note bad">⚠ Vadesi geçmiş borcun var: alım yapamazsın, 20. elde banka kağıtlarına haciz koyar.</p>'
     : !a.free ? '<p class="mkt-note">Elin sürüyor. El bitince (ya da fold edince) alıp satabilirsin.</p>' : ''}`;
 }
 
@@ -253,7 +253,8 @@ function rulesHTML() {
       <li>💸 Kağıdını bankaya her an <b>değerinin %80'ine</b> satabilirsin.</li>
       <li>📜 Elde fişin yetmezse sıran gelince kağıdını <b>değerinin yarısıyla</b> masaya koyabilirsin; eli kazanan alır.</li>
       <li>💼 İşletme lisansları oynadığın her elin sonunda gelir getirir.</li>
-      <li>⏳ Kredi %10 faizli, vadesi 3 gün. Vade geçerse banka kağıtlarına haciz koyar.</li>
+      <li>⭐ <b>Kredi notu</b> 10'dan başlar, borçsuz her elde +1. En fazla <b>notun 1.000 katı</b> kredi çekebilirsin.</li>
+      <li>⏳ Kredi %20 faizli, vadesi <b>10 el</b>; borçluyken not her el −2. Vade geçerse faiz %30, not her el −5; <b>20. elde</b> kağıtlarına haciz, yetmezse fişin gider (iflas).</li>
     </ul>
   </details>`;
 }
