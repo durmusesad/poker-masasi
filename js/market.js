@@ -1,5 +1,5 @@
 // Mal varlığı: tapular (renk setleri) ve işletme lisansları. Pencereler, plaka rozetleri, kağıt koyma, sezon duyurusu.
-import { COLORS, PROPS, PROP, sellValue, stakeValue } from './engine.js?v=33';
+import { COLORS, PROPS, PROP, sellValue, stakeValue } from './engine.js?v=34';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -52,12 +52,11 @@ export function papersRowHTML(papers, sets = []) {
   return `<span class="pp" title="${esc(title)}">${h}</span>`;
 }
 
-// El sonu: işletme gelirleri ve el değiştiren kağıtlar
+// El sonu: el değiştiren kağıtlar. İşletme geliri burada YOK — pot kazancıyla karışmasın diye
+// app.js köşedeki ayrı kartta (revealIncome) gösterir.
 export function resultExtraHTML(r) {
   if (!r) return '';
-  const inc = (r.income || []).map(x => `<span class="inc">💼 ${esc(x.name)} <b>+${fmt(x.amount)}</b></span>`).join('');
-  const pap = (r.papers || []).map(t => `<div class="rp">${esc(t)}</div>`).join('');
-  return (inc ? `<div class="r-inc">${inc}</div>` : '') + pap;
+  return (r.papers || []).map(t => `<div class="rp">${esc(t)}</div>`).join('');
 }
 
 // ---------- Kurulum ----------
@@ -82,14 +81,17 @@ export function initMarket(c) {
   d.id = 'mktDlg'; d.className = 'mkt';
   d.innerHTML = `
     <div class="mkt-head">
-      <div class="mkt-tabs" role="tablist">
-        <button type="button" role="tab" data-tab="tapu">🏠 Tapular</button>
-        <button type="button" role="tab" data-tab="lisans">💼 İşletmeler</button>
-      </div>
+      <span class="mkt-logo" id="mktLogo" aria-hidden="true"></span>
+      <div class="mkt-title"><h2 id="mktTitle">Tapular</h2><small id="mktSub"></small></div>
       <button type="button" class="mkt-x" data-act="close" aria-label="Kapat">✕</button>
     </div>
+    <div class="mkt-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="tapu"><i>🏠</i> Tapular<b class="tb" id="tabDeedN"></b></button>
+      <button type="button" role="tab" data-tab="lisans"><i>💼</i> İşletmeler<b class="tb" id="tabBizN"></b></button>
+    </div>
     <div class="mkt-body" id="mktBody"></div>
-    <div class="mkt-sheet" id="mktSheet" hidden></div>`;
+    <div class="mkt-sheet" id="mktSheet" hidden></div>
+    <div class="mkt-fx" id="mktFx" aria-hidden="true"></div>`;
   document.body.append(d);
   d.addEventListener('click', onClick);
   d.addEventListener('click', e => { if (e.target === d) d.close(); });   // arka plana dokununca kapan
@@ -139,19 +141,53 @@ export function renderMarket(v) {
     ctx.toast(`📜 ${o.from}, ${PROP[o.key].icon} ${PROP[o.key].name} için teklif verdi`, 4000);
   }
   seenOffer = Math.max(seenOffer, top, 0);
+  celebrate(v);
   checkAnnounce(v);
   if ($('#mktDlg').open) draw();
   if ($('#stakeDlg').open && !(v.me && v.me.legal && v.me.legal.canStake)) $('#stakeDlg').close();
 }
 
+// ---------- Kutlama: yeni kağıt / tamamlanan set ----------
+let prevMine = null, prevSets = null, fxKey = '', fxT = 0;
+function celebrate(v) {
+  const mine = myPapers(v), sets = (v.acct && v.acct.sets) || [];
+  if (prevMine && v.acct) {
+    const fresh = mine.filter(k => !prevMine.includes(k));
+    const newSet = sets.find(c => !prevSets.includes(c));
+    if (newSet) fx('set', DEEDS.find(x => x.color === newSet && fresh.includes(x.key))?.key || fresh[0], newSet, sets.length);
+    else if (fresh.length) fx('buy', fresh[0]);
+  }
+  prevMine = mine; prevSets = sets.slice();
+}
+function fx(kind, key, color, n) {
+  const x = key && PROP[key];
+  if (kind === 'set') ctx.toast(`🏆 ${COLOR[color].name} seti tamam! (${n}/${SETS_TO_WIN})`, 4000);
+  else if (x) ctx.toast(`🎉 ${x.icon} ${x.name} artık senin!`, 3000);
+  if (!$('#mktDlg').open) return;
+  fxKey = key || '';
+  const el = $('#mktFx'), g = kind === 'set' ? COLOR[color].hex : x && x.kind === 'tapu' ? COLOR[x.color].hex : '#e2b84a';
+  const bits = Array.from({ length: 18 }, (_, i) => `<i style="--a:${i * 20}deg;--d:${(i % 3) * 40}ms;--c:${['#f1d488', g, '#fff3e0'][i % 3]}"></i>`).join('');
+  el.innerHTML = `<div class="burst ${kind}" style="--g:${g}">${bits}<b>${kind === 'set' ? `SET TAMAM!<small>${n}/${SETS_TO_WIN}</small>` : `${x ? x.icon : '🎉'} SENİN!`}</b></div>`;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  clearTimeout(fxT);
+  fxT = setTimeout(() => { fxKey = ''; el.classList.remove('on'); el.innerHTML = ''; if ($('#mktDlg').open) draw(true); }, kind === 'set' ? 2600 : 1700);
+  draw(true);
+}
+
 // ---------- Pencere çizimi ----------
 function draw(force = false) {
   const v = view(); if (!v) return;
-  const key = JSON.stringify([mode, sel, offer, arm, v.props, v.offers, v.acct, v.champions, v.season, v.settings && v.settings.startChips]);
+  const key = JSON.stringify([mode, sel, offer, arm, fxKey, v.props, v.offers, v.acct, v.champions, v.season]);
   if (!force && key === mkKey) return;
   mkKey = key;
   document.querySelectorAll('#mktDlg [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === mode));
   $('#mktDlg').dataset.mode = mode;
+  const mine = new Set(myPapers(v));
+  $('#tabDeedN').textContent = `${DEEDS.filter(x => mine.has(x.key)).length}/${DEEDS.length}`;
+  $('#tabBizN').textContent = `${LICS.filter(x => mine.has(x.key)).length}/${LICS.length}`;
+  $('#mktLogo').innerHTML = (mode === 'tapu' ? ICON_DEED : ICON_BIZ).replace('class="ic"', 'class="mk-ic"');
+  $('#mktTitle').textContent = mode === 'tapu' ? 'Tapular' : 'İşletmeler';
+  $('#mktSub').textContent = mode === 'tapu' ? `6 renk · 18 tapu · ${SETS_TO_WIN} set = şampiyonluk` : '7 lisans · oyuna girdiğin her el gelir';
   const body = $('#mktBody'), st = body.scrollTop;
   body.innerHTML = (mode === 'tapu' ? deedsHTML(v) : licsHTML(v));
   body.scrollTop = st;
@@ -159,23 +195,74 @@ function draw(force = false) {
   const sk = JSON.stringify([sel, offer, arm, sel && ownerOf(v, sel), v.acct, v.offers, myPapers(v)]);
   if (sk !== sheetKey || force) { sheetKey = sk; sh.innerHTML = sel ? sheetHTML(v, PROP[sel]) : ''; }
   sh.hidden = !sel;
+  $('#mktDlg').classList.toggle('has-sheet', !!sel);
 }
 
-function summaryHTML(v) {
-  const a = v.acct, sets = a ? a.sets : [];
-  const pips = Array.from({ length: SETS_TO_WIN }, (_, i) => {
-    const c = sets[i] && COLOR[sets[i]];
-    return `<i class="${c ? 'on' : ''}" style="${c ? `--g:${c.hex}` : ''}">${c ? '✓' : ''}</i>`;
-  }).join('');
-  const income = PROPS.filter(x => x.kind === 'lisans' && ownerOf(v, x.key)?.me).reduce((t, x) => t + x.income, 0);
-  return `<div class="mkt-sum">
-    <div class="sum-sets"><span class="pips">${pips}</span><span><small>Setlerin</small><b>${sets.length}/${SETS_TO_WIN}</b></span></div>
-    <div><small>Fişin</small><b>${a ? fmt(a.chips) : '—'}</b></div>
-    ${mode === 'lisans' ? `<div><small>Her el</small><b class="g">+${fmt(income)}</b></div>` : `<div><small>Sezon</small><b>${v.season || 1}</b></div>`}
-  </div>
-  ${!a ? '<p class="mkt-note">Alım satım için önce masaya otur.</p>'
+// Sahip rozetinin rengi isme göre sabit
+const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h; };
+const avatar = name => `<i class="av" style="--h:${hue(name)}">${esc(String(name).trim().charAt(0).toLocaleUpperCase('tr-TR') || '?')}</i>`;
+
+function statusNote(v) {
+  const a = v.acct;
+  return !a ? '<p class="mkt-note">Alım satım için önce masaya otur.</p>'
     : a.overdue ? '<p class="mkt-note bad">⚠ Vadesi geçmiş borcun var: alım yapamazsın, 20. elde banka kağıtlarına haciz koyar.</p>'
-    : !a.free ? '<p class="mkt-note">Elin sürüyor. El bitince (ya da fold edince) alıp satabilirsin.</p>' : ''}`;
+    : !a.free ? '<p class="mkt-note">⏳ Elin sürüyor. El bitince (ya da fold edince) alıp satabilirsin.</p>' : '';
+}
+
+// Tapu özeti: şampiyonluk hedefi + renk ilerlemesi
+function deedHeroHTML(v) {
+  const a = v.acct, sets = a ? a.sets : [];
+  const slots = Array.from({ length: SETS_TO_WIN }, (_, i) => {
+    const c = sets[i] && COLOR[sets[i]];
+    return c ? `<span class="slot on" style="--g:${c.hex}"><b>✓</b><small>${esc(c.name)}</small></span>`
+      : `<span class="slot"><b>${i + 1}</b><small>set</small></span>`;
+  }).join('<span class="slot-plus">+</span>');
+  const per = COLORS.map(c => {
+    const xs = DEEDS.filter(x => x.color === c.c);
+    const os = xs.map(x => ownerOf(v, x.key));
+    return { c, mine: os.filter(o => o && o.me).length, other: os.filter(o => o && !o.me).length, done: sets.includes(c.c) };
+  });
+  // En yakın set: rakibin elinde kağıt olmayanlar öncelikli
+  const open = per.filter(p => !p.done && p.mine).sort((x, y) => (x.other - y.other) || (y.mine - x.mine))[0];
+  const hint = sets.length >= SETS_TO_WIN ? 'Şampiyonsun!'
+    : open ? `${open.c.name} setine ${3 - open.mine} tapu kaldı${open.other ? ' · rakipte kağıt var, teklif ver' : ''}`
+    : sets.length ? `Bir set daha: şampiyonluk!` : 'Aynı renkten 3 tapu topla';
+  const meters = per.map(p => `<button type="button" class="cm${p.done ? ' done' : ''}${p.mine ? ' has' : ''}" data-jump="${p.c.c}" style="--g:${p.c.hex}" aria-label="${esc(p.c.name)}: sende ${p.mine}/3">
+      <span class="dots">${[0, 1, 2].map(i => `<i class="${i < p.mine ? 'm' : i < p.mine + p.other ? 'o' : ''}"></i>`).join('')}</span>
+      <small>${esc(p.c.name.split(' ')[0])}</small></button>`).join('');
+  const mineN = DEEDS.filter(x => ownerOf(v, x.key)?.me).length;
+  return `<section class="mk-hero">
+    <div class="goal">
+      <div class="slots">${slots}</div>
+      <div class="goal-t"><small>Şampiyonluk yolu</small><b>${sets.length}<em>/${SETS_TO_WIN} set</em></b><span>${esc(hint)}</span></div>
+    </div>
+    <div class="cms">${meters}</div>
+    <div class="hero-stats">
+      <div><small>Fişin</small><b>${a ? fmt(a.chips) : '—'}</b></div>
+      <div><small>Tapuların</small><b>${mineN}<em>/${DEEDS.length}</em></b></div>
+      <div><small>Sezon</small><b>${v.season || 1}</b></div>
+    </div>
+  </section>`;
+}
+
+// İşletme özeti: el başı gelir
+function bizHeroHTML(v) {
+  const a = v.acct;
+  const own = LICS.filter(x => ownerOf(v, x.key)?.me);
+  const income = own.reduce((t, x) => t + x.income, 0);
+  const inBank = LICS.filter(x => !ownerOf(v, x.key)).length;
+  return `<section class="mk-hero biz">
+    <div class="inc-big">
+      <span class="coin" aria-hidden="true">💰</span>
+      <div><small>İşletme gelirin</small><b>+${fmt(income)}<em> / el</em></b>
+      <span>Sadece <b>oyuna girdiğin</b> (pota fiş koyduğun) her elin sonunda gelir. Kartı görüp fold edersen gelir yok.</span></div>
+    </div>
+    <div class="hero-stats">
+      <div><small>Fişin</small><b>${a ? fmt(a.chips) : '—'}</b></div>
+      <div><small>İşletmen</small><b>${own.length}<em>/${LICS.length}</em></b></div>
+      <div><small>Bankada</small><b>${inBank}</b></div>
+    </div>
+  </section>`;
 }
 
 function offersHTML(v) {
@@ -190,7 +277,7 @@ function offersHTML(v) {
         : `<b>${esc(o.from)}</b> senin <b>${esc(PROP[o.key].name)}</b> için ${what(o)} veriyor`}</span>
       <span class="of-b">${btns}</span></div>`;
   return `<section class="mkt-offers">
-    ${inc.length ? `<h3>Gelen teklifler <em>${inc.length}</em></h3>${inc.map(o => row(o, `
+    ${inc.length ? `<h3>📨 Gelen teklifler <em>${inc.length}</em></h3>${inc.map(o => row(o, `
       <button type="button" class="btn small ok${arm === 'acc:' + o.no ? ' sure' : ''}" data-act="accept" data-no="${o.no}">${arm === 'acc:' + o.no ? 'Emin misin?' : 'Kabul'}</button>
       <button type="button" class="btn small" data-act="reject" data-no="${o.no}">Red</button>`)).join('')}` : ''}
     ${out.length ? `<h3>Verdiğin teklifler</h3>${out.map(o => row(o, `<button type="button" class="btn small" data-act="cancel" data-no="${o.no}">İptal</button>`)).join('')}` : ''}
@@ -199,7 +286,8 @@ function offersHTML(v) {
 
 function ownerTag(o) {
   if (!o) return '<span class="ow bank">Bankada</span>';
-  return `<span class="ow${o.me ? ' me' : ''}">${o.me ? 'Senin' : esc(o.o)}</span>`;
+  if (o.me) return '<span class="ow me">★ Senin</span>';
+  return `<span class="ow">${avatar(o.o)}<span>${esc(o.o)}</span></span>`;
 }
 
 function deedsHTML(v) {
@@ -209,37 +297,47 @@ function deedsHTML(v) {
     const names = os.filter(Boolean).map(o => (o.me ? 'Sen' : o.o));
     const done = os.every(o => o && o.o === os[0].o && o.me === os[0].me);
     const cnt = {}; for (const n of names) cnt[n] = (cnt[n] || 0) + 1;
-    const who = done ? `✓ ${names[0] === 'Sen' ? 'Setin tamam' : esc(names[0]) + ' tamamladı'}`
-      : names.length ? Object.entries(cnt).map(([n, k]) => `${esc(n)} ${k}/3`).join(' · ') : 'Hepsi bankada';
     const mine = os.filter(o => o && o.me).length;
-    return `<section class="grp${done ? ' done' : ''}${mine ? ' has' : ''}" style="--g:${c.hex}">
-      <header><b>${esc(c.name)}</b><span>${who}</span></header>
+    const who = done ? (names[0] === 'Sen' ? 'Setin tamam!' : `${esc(names[0])} tamamladı`)
+      : names.length ? Object.entries(cnt).map(([n, k]) => `${esc(n)} ${k}`).join(' · ') : 'Hepsi bankada';
+    return `<section class="grp${done ? ' done' : ''}${mine ? ' has' : ''}" id="grp-${c.c}" style="--g:${c.hex}">
+      <header><span class="sw"></span><b>${esc(c.name)}</b>
+        <span class="who">${who}</span>
+        ${done ? '<em class="setb">SET ✓</em>' : `<span class="dots">${[0, 1, 2].map(i => `<i class="${i < mine ? 'm' : ''}"></i>`).join('')}</span>`}</header>
       <div class="deeds">${xs.map((x, i) => cardHTML(v, x, ['Ucuz', 'Orta', 'Pahalı'][i])).join('')}</div>
     </section>`;
   }).join('');
-  return `${summaryHTML(v)}${offersHTML(v)}
+  return `${deedHeroHTML(v)}${statusNote(v)}${offersHTML(v)}
     <div class="mkt-board">${groups}</div>
     ${rulesHTML()}${champsHTML(v)}`;
 }
 
 function cardHTML(v, x, tier) {
   const o = ownerOf(v, x.key);
-  const cls = ['paper', x.kind === 'tapu' ? 'deed' : 'lic', o && 'taken', o && o.me && 'mine', o && o.st && 'staked', sel === x.key && 'sel'].filter(Boolean).join(' ');
+  const cls = ['paper', x.kind === 'tapu' ? 'deed' : 'lic', o && 'taken', o && o.me && 'mine', o && o.st && 'staked', sel === x.key && 'sel', fxKey === x.key && 'just'].filter(Boolean).join(' ');
   const g = x.kind === 'tapu' ? COLOR[x.color].hex : '#c9a050';
-  return `<button type="button" class="${cls}" data-key="${x.key}" style="--g:${g}" aria-pressed="${sel === x.key}">
-    <span class="band">${x.kind === 'tapu' ? `<small>${tier}</small>` : '<small>Lisans</small>'}</span>
+  const label = `${x.name}, ${fmt(x.price)}${x.kind === 'lisans' ? `, her el +${fmt(x.income)}` : ''}, ${o ? (o.me ? 'senin' : o.o + ' oyuncusunda') : 'bankada'}`;
+  if (x.kind === 'lisans') return `<button type="button" class="${cls}" data-key="${x.key}" style="--g:${g}" aria-pressed="${sel === x.key}" aria-label="${esc(label)}">
+    <span class="awn" aria-hidden="true"></span>
+    <span class="ico">${x.icon}</span>
+    <span class="txt"><span class="pn">${esc(x.name)}</span>
+      <span class="inc">+${fmt(x.income)}<small> / el</small></span>
+      <span class="pb">≈${payback(x)} elde kendini öder</span></span>
+    <span class="foot"><span class="pr">${fmt(x.price)}</span>${ownerTag(o)}</span>
+    ${o && o.st ? '<span class="stamp">MASADA</span>' : ''}
+  </button>`;
+  return `<button type="button" class="${cls}" data-key="${x.key}" style="--g:${g}" aria-pressed="${sel === x.key}" aria-label="${esc(label)}">
+    <span class="band"><small>${tier}</small></span>
     <span class="ico">${x.icon}</span>
     <span class="pn">${esc(x.name)}</span>
     <span class="pr">${fmt(x.price)}</span>
-    ${x.kind === 'lisans' ? `<span class="inc">+${fmt(x.income)} <small>/ el</small></span><span class="pb">${payback(x)} elde amorti</span>` : ''}
     ${ownerTag(o)}
     ${o && o.st ? '<span class="stamp">MASADA</span>' : ''}
   </button>`;
 }
 
 function licsHTML(v) {
-  return `${summaryHTML(v)}${offersHTML(v)}
-    <p class="mkt-lead">İşletme sahibi, oynadığı <b>her elin sonunda</b> geliri kazanır. Her işletmeden oyunda tek bir lisans var.</p>
+  return `${bizHeroHTML(v)}${statusNote(v)}${offersHTML(v)}
     <div class="mkt-lics">${LICS.map(x => cardHTML(v, x)).join('')}</div>
     ${rulesHTML()}${champsHTML(v)}`;
 }
@@ -248,13 +346,13 @@ function rulesHTML() {
   return `<details class="mkt-rules"${localStorage.getItem('pk_rules_seen') ? '' : ' open'}>
     <summary>Nasıl oynanır?</summary>
     <ul>
-      <li>🏆 <b>2 renk setini</b> (aynı renkten 3 tapu) ilk tamamlayan sezonu kazanır; herkes yeni sezona baştan başlar.</li>
-      <li>🏦 Her kağıttan oyunda <b>1 tane</b> var. Bankadaysa liste fiyatına alırsın, başkasındaysa ona <b>teklif</b> verirsin (fiş ve/veya kendi kağıtların).</li>
-      <li>💸 Kağıdını bankaya her an <b>değerinin %80'ine</b> satabilirsin.</li>
-      <li>📜 Elde fişin yetmezse sıran gelince kağıdını <b>değerinin yarısıyla</b> masaya koyabilirsin; eli kazanan alır.</li>
-      <li>💼 İşletme lisansları oynadığın her elin sonunda gelir getirir.</li>
-      <li>⭐ <b>Kredi notu</b> 10'dan başlar, borçsuz her elde +1. En fazla <b>notun 1.000 katı</b> kredi çekebilirsin.</li>
-      <li>⏳ Kredi %20 faizli, vadesi <b>10 el</b>; borçluyken not her el −2. Vade geçerse faiz %30, not her el −5; <b>20. elde</b> kağıtlarına haciz, yetmezse fişin gider (iflas).</li>
+      <li><span>🏆</span><span><b>2 renk setini</b> (aynı renkten 3 tapu) ilk tamamlayan sezonu kazanır; herkes yeni sezona baştan başlar.</span></li>
+      <li><span>🏦</span><span>Her kağıttan oyunda <b>1 tane</b> var. Bankadaysa liste fiyatına alırsın, başkasındaysa ona <b>teklif</b> verirsin (fiş ve/veya kendi kağıtların).</span></li>
+      <li><span>💸</span><span>Kağıdını bankaya her an <b>değerinin %80'ine</b> satabilirsin.</span></li>
+      <li><span>📜</span><span>Elde fişin yetmezse sıran gelince kağıdını <b>değerinin yarısıyla</b> masaya koyabilirsin; eli kazanan alır.</span></li>
+      <li><span>💼</span><span>İşletme geliri sadece <b>oyuna girdiğin</b> (o elde pota kendi fişini koyduğun) elin sonunda gelir. Kartını görüp fold edersen gelir yok.</span></li>
+      <li><span>⭐</span><span><b>Kredi notu</b> 10'dan başlar, borçsuz her elde +1. En fazla <b>notun 1.000 katı</b> kredi çekebilirsin.</span></li>
+      <li><span>⏳</span><span>Kredi %20 faizli, vadesi <b>10 el</b>; borçluyken not her el −2. Vade geçerse faiz %30, not her el −5; <b>20. elde</b> kağıtlarına haciz, yetmezse fişin gider (iflas).</span></li>
     </ul>
   </details>`;
 }
@@ -274,15 +372,21 @@ function sheetHTML(v, x) {
   const facts = `<div class="facts">
       <span><small>Fiyat</small><b>${fmt(x.price)}</b></span>
       <span><small>Bankaya satış</small><b>${fmt(sellValue(x.key))}</b></span>
-      <span><small>Masada</small><b>${fmt(stakeValue(x.key))}</b></span>
-      ${x.kind === 'lisans' ? `<span><small>Gelir</small><b class="g">+${fmt(x.income)}/el</b></span>` : ''}
+      <span><small>Masaya koyunca</small><b>${fmt(stakeValue(x.key))}</b></span>
+      ${x.kind === 'lisans' ? `<span class="hi"><small>Oyuna girdiğin her el</small><b class="g">+${fmt(x.income)}</b></span>` : ''}
     </div>`;
+  let setLine = '';
+  if (g) {
+    const xs = DEEDS.filter(d => d.color === x.color);
+    setLine = `<div class="sh-set">${xs.map(d => { const od = ownerOf(v, d.key);
+      return `<span class="${d.key === x.key ? 'cur' : ''}${od && od.me ? ' m' : od ? ' o' : ''}">${d.icon}<small>${od ? (od.me ? 'sen' : esc(od.o)) : 'banka'}</small></span>`; }).join('')}</div>`;
+  }
   let act = '';
   const block = !a ? 'Önce masaya otur.' : a.overdue && !o ? 'Vadesi geçmiş borcun var.' : !a.free ? 'Elin sürüyor, el bitince.' : '';
   if (!o) {
     const short = a ? x.price - a.chips : 0;
     const why = block || (short > 0 ? `Fişin yetmiyor (${fmt(short)} eksik)` : '');
-    act = `<button type="button" class="btn primary wide" data-act="buy" ${why ? 'disabled' : ''}>Satın al · ${fmt(x.price)}</button>
+    act = `<button type="button" class="btn primary wide buy" data-act="buy" ${why ? 'disabled' : ''}>Satın al · ${fmt(x.price)}</button>
       ${why ? `<p class="why">${why}</p>` : ''}`;
   } else if (o.me) {
     const why = o.st ? 'Bu kağıt şu an masada.' : block;
@@ -295,11 +399,12 @@ function sheetHTML(v, x) {
     else act = `<button type="button" class="btn primary wide" data-act="offer" ${block ? 'disabled' : ''}>${mineOut ? 'Teklifi değiştir' : `${esc(o.o)} oyuncusuna teklif ver`}</button>
       ${block ? `<p class="why">${block}</p>` : mineOut ? `<p class="why">Açık teklifin: ${fmt(mineOut.chips)} fiş${mineOut.give.length ? ' + ' + mineOut.give.map(k => PROP[k]?.name).join(', ') : ''}</p>` : ''}`;
   }
-  return `<div class="sh-head" style="--g:${g ? g.hex : '#c9a050'}">
-      <span class="sh-ic">${x.icon}</span>
+  return `<div class="sh-grip" aria-hidden="true"></div>
+    <div class="sh-head" style="--g:${g ? g.hex : '#c9a050'}">
+      <span class="sh-ic ${x.kind}">${x.icon}</span>
       <span class="sh-t"><b>${esc(x.name)}</b><small>${g ? `${esc(g.name)} seti` : 'İşletme lisansı'} · ${o ? (o.me ? 'senin' : esc(o.o) + ' oyuncusunda') : 'bankada'}${o && o.st ? ' · masada' : ''}</small></span>
       <button type="button" class="mkt-x" data-act="unsel" aria-label="Kapat">✕</button>
-    </div>${facts}<div class="sh-act">${act}</div>`;
+    </div>${setLine}${facts}<div class="sh-act">${act}</div>`;
 }
 
 function offerFormHTML(v, x) {
@@ -333,6 +438,12 @@ function onClick(e) {
   const t = e.target;
   const tab = t.closest('[data-tab]');
   if (tab) { mode = tab.dataset.tab; sel = null; offer = null; arm = ''; draw(true); $('#mktBody').scrollTop = 0; return; }
+  const jump = t.closest('[data-jump]');
+  if (jump) {
+    const g = $('#grp-' + jump.dataset.jump);
+    if (g) { g.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash'); }
+    return;
+  }
   const card = t.closest('[data-key]');
   if (card) { sel = sel === card.dataset.key ? null : card.dataset.key; offer = null; arm = ''; draw(true); return; }
   const st = t.closest('[data-step]'), set = t.closest('[data-set]'), gv = t.closest('[data-give]');

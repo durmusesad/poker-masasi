@@ -1,5 +1,5 @@
-import { bestHand, equity, RANKS, MAX_SEATS } from './engine.js?v=33';
-import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake } from './market.js?v=33';
+import { bestHand, equity, RANKS, MAX_SEATS, PROP } from './engine.js?v=34';
+import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake } from './market.js?v=34';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -7,7 +7,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 33;   // sunucudaki VERSION ile aynı olmalı
+const VER = 34;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.
@@ -362,9 +362,151 @@ function gatherAnim(before, v) {
   }
 }
 
+// ---------- İşletme geliri: pot kazancından AYRI gösterilir ----------
+// Sunucu geliri el sonunda fişe ekler; istemci önce pot kazancını gösterir, ~1,3 sn sonra geliri köşedeki
+// ayrı kartla ve fiş sayacında ayrı bir "+X işletme" artışıyla verir. O ana kadar sayaçlarda gelir payı düşülür.
+const INC_DELAY = 1300;
+let incHand = -1, incShown = true, incTimer = 0, incHide = 0, incAt = 0;
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function incomeOf(v, seat) {
+  const r = v.result;
+  return v.phase === 'handover' && r ? (r.income || []).filter(x => x.seat === seat).reduce((t, x) => t + x.amount, 0) : 0;
+}
+function pendingIncome(v, seat) { return v.phase === 'handover' && v.handNo === incHand && !incShown ? incomeOf(v, seat) : 0; }
+const licNames = (v, seat) => ((v.seats[seat] || {}).papers || []).filter(k => PROP[k] && PROP[k].kind === 'lisans').map(k => PROP[k].name);
+const joinTr = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' ve ' + a[a.length - 1];
+function scheduleIncome(v) {
+  if (v.phase !== 'handover' || !v.result || incHand === v.handNo) return;
+  incHand = v.handNo; incShown = false;
+  const r = v.result;
+  if (!(r.income || []).length && !(r.missedIncome || []).length) { incShown = true; return; }
+  // Sayfa el sonunun ortasında açıldıysa beklemeden göster
+  const late = v.nextHandIn != null && v.nextHandIn < 1500;
+  clearTimeout(incTimer);
+  // Pot çipleri kazanana ~1 sn'de kayar; el kartsız bittiyse (3 sn'lik sonuç) biraz daha erken
+  incTimer = setTimeout(() => { incShown = true; try { revealIncome(); } catch (e) { report('gelir: ' + (e.stack || e)); } }, late ? 0 : r.showdown ? INC_DELAY : 950);
+}
+function incomeBox() {
+  let b = document.getElementById('incomeFx');
+  if (!b) { b = document.createElement('div'); b.id = 'incomeFx'; b.className = 'income-fx'; b.setAttribute('aria-live', 'polite'); document.body.appendChild(b); }
+  return b;
+}
+function revealIncome() {
+  const v = view;
+  if (!v || v.phase !== 'handover' || v.handNo !== incHand || !v.result) return;
+  const r = v.result, my = v.me ? v.me.seat : -1;
+  const mine = (r.income || []).filter(x => x.seat === my).reduce((t, x) => t + x.amount, 0);
+  const others = (r.income || []).filter(x => x.seat !== my);
+  const missed = (r.missedIncome || []).find(x => x.seat === my);
+  const b = incomeBox();
+  let h = '';
+  if (mine) h += `<div class="ifx-card me"><span class="ifx-ic">💼</span><div class="ifx-tx"><small>İşletme geliri</small><b>+${fmt(mine)}</b>${licNames(v, my).length ? `<em>${esc(joinTr(licNames(v, my)))}</em>` : ''}</div></div>`;
+  if (missed) h += `<div class="ifx-card miss"><span class="ifx-ic">⚠</span><div class="ifx-tx"><small>Gelir kaçtı</small><span>Oyuna girmediğin için ${esc(joinTr(licNames(v, my)) || 'işletme')} gelirini (+${fmt(missed.amount)}) kaçırdın.</span></div></div>`;
+  if (others.length) h += `<div class="ifx-list">${others.map(x => `<div><span>💼 ${esc(x.name)}</span><b>+${fmt(x.amount)}</b></div>`).join('')}</div>`;
+  b.innerHTML = h;
+  b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); incAt = Date.now();
+  clearTimeout(incHide); incHide = setTimeout(() => b.classList.remove('show'), missed ? 6000 : 4500);
+  // Sayaçlar artık geliri de göstersin
+  lastActionKey = '';
+  render();
+  if (mine) countUpMine(mine);
+}
+function countUpMine(add) {
+  const el = $('#actions .bank b'); if (!el) return;
+  const to = Number(el.textContent.replace(/\D/g, '')) || 0, from = to - add;
+  const tag = document.createElement('em'); tag.className = 'inc-up'; tag.textContent = `+${fmt(add)} işletme`;
+  el.parentElement.appendChild(tag); setTimeout(() => tag.remove(), 1800);
+  el.parentElement.classList.add('inc-glow'); setTimeout(() => el.parentElement && el.parentElement.classList.remove('inc-glow'), 1400);
+  if (reduceMotion()) return;
+  const t0 = performance.now(), D = 800;
+  const step = now => {
+    if (!el.isConnected) return;
+    const k = Math.min(1, (now - t0) / D), e = 1 - (1 - k) ** 3;
+    el.textContent = fmt(Math.round((from + add * e) / 100) * 100);
+    if (k < 1) requestAnimationFrame(step); else el.textContent = fmt(to);
+  };
+  el.textContent = fmt(from); requestAnimationFrame(step);
+}
+
+// ---------- Keyif: el adı rozeti, kutlama, kazanma serisi, sıra uyarısı, all-in damgası ----------
+const BIG_HANDS = new Set(['Kent', 'Renk', 'Full House', 'Kare', 'Sıralı Renk']);
+const BIG_POT = 8000;
+// Kazanma serisi (bu tarayıcının gördüğü eller): isim -> üst üste kazanılan el
+let streak = {}, streakHand = -1;
+try { const o = JSON.parse(sessionStorage.getItem('pk_streak') || '{}'); streak = o.s || {}; streakHand = o.h ?? -1; } catch { }
+function updateStreak(v) {
+  if (v.phase !== 'handover' || !v.result || v.handNo === streakHand) return;
+  streakHand = v.handNo;
+  const won = new Set(v.result.winners.map(w => w.name));
+  for (const p of v.seats) if (p && p.inHand) streak[p.name] = won.has(p.name) ? (streak[p.name] || 0) + 1 : 0;
+  try { sessionStorage.setItem('pk_streak', JSON.stringify({ s: streak, h: streakHand })); } catch { }
+}
+let celebrated = -1;
+function celebrate(v) {
+  if (v.phase !== 'handover' || !v.result || celebrated === v.handNo) return;
+  celebrated = v.handNo;
+  const my = v.me ? v.me.seat : -1;
+  const w = v.result.winners.find(x => x.seat === my);
+  if (!w) return;
+  const meP = v.seats[my];
+  const big = w.amount >= BIG_POT || BIG_HANDS.has(w.hand) || (meP && meP.allIn);
+  if (navigator.vibrate) try { navigator.vibrate(big ? [30, 60, 40] : 25); } catch { }
+  if (big && !reduceMotion()) chipRain(w.amount >= BIG_POT * 2 || BIG_HANDS.has(w.hand) ? 34 : 22);
+}
+function chipRain(n) {
+  const box = document.createElement('div'); box.className = 'chip-rain'; box.setAttribute('aria-hidden', 'true');
+  let h = '';
+  for (let i = 0; i < n; i++) {
+    const [, c] = DENOMS[Math.floor(Math.random() * DENOMS.length)];
+    h += `<i style="--c:${c};left:${(Math.random() * 100).toFixed(1)}%;--d:${(Math.random() * .7).toFixed(2)}s;--t:${(1.3 + Math.random() * .9).toFixed(2)}s;--r:${Math.round(360 + Math.random() * 720)}deg;--s:${(.7 + Math.random() * .6).toFixed(2)}"></i>`;
+  }
+  box.innerHTML = h; document.body.appendChild(box);
+  setTimeout(() => box.remove(), 3400);
+}
+// Sıra sana gelince: kısa titreşim + hamle alanında nazik parıltı; sekme arka plandaysa başlıkta uyarı
+let wasMyTurn = false;
+const baseTitle = document.title;
+function turnPing(v) {
+  const mine = !!(v.me && v.me.legal && v.toAct === v.me.seat);
+  if (mine && !wasMyTurn) {
+    if (navigator.vibrate) try { navigator.vibrate(35); } catch { }
+    const a = $('#actions'); a.classList.remove('my-turn-ping'); void a.offsetWidth; a.classList.add('my-turn-ping');
+    if (document.hidden) document.title = '🔔 Sıra sende · ' + baseTitle;
+  }
+  if (!mine && wasMyTurn) document.title = baseTitle;
+  wasMyTurn = mine;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = baseTitle; });
+// All-in damgası: bir oyuncu all-in olunca masanın ortasında kısa bir "ALL-IN" yazısı
+let allinSeen = new Set(), allinHand = -1;
+function allinStamp(v) {
+  if (v.handNo !== allinHand) { allinHand = v.handNo; allinSeen = new Set(); }
+  if (!['preflop', 'flop', 'turn', 'river'].includes(v.phase)) return;   // sonuç ekranında damga basma
+  for (const p of v.seats) {
+    if (!p || !p.allIn || allinSeen.has(p.seat)) continue;
+    allinSeen.add(p.seat);
+    if (!primed) continue;   // sayfa açılırken eski all-in'ler için damga basma
+    const t = document.createElement('div'); t.className = 'allin-stamp'; t.innerHTML = `ALL-IN<small>${esc(p.name)}</small>`;
+    $('#table').appendChild(t); setTimeout(() => t.remove(), 1700);
+  }
+}
+function funFx(v) {
+  try {
+    updateStreak(v); celebrate(v); turnPing(v); allinStamp(v);
+    // Yeni el başlayınca gelir kartı kalksın
+    const b = document.getElementById('incomeFx');
+    if (b && b.classList.contains('show')) {
+      if (v.phase !== 'handover' && v.phase !== 'waiting') b.classList.remove('show');
+      // Telefonda kart alt çubuğun üstünde: Hazırım düğmesi gelince en az ~2 sn gösterilmişse kalksın
+      else if (v.phase === 'waiting' && isPhone()) { clearTimeout(incHide); incHide = setTimeout(() => b.classList.remove('show'), Math.max(0, 2000 - (Date.now() - incAt))); }
+    }
+  } catch (e) { report('keyif: ' + (e.stack || e)); }
+}
+
 function render() {
   if (!view) return;
   const v = view;
+  try { scheduleIncome(v); } catch (e) { report('gelir: ' + (e.stack || e)); }
   const mySeat = v.me ? v.me.seat : 0;
   if (document.body.classList.contains('seated') !== !!v.me) { document.body.classList.toggle('seated', !!v.me); fitTable(); }
   const wins = winCards();
@@ -388,7 +530,13 @@ function render() {
   $('#pot').innerHTML = v.pot + betsOnTable > 0 && v.phase !== 'handover' ? `Pot <b>${fmt(v.pot + betsOnTable)}</b>` : '';
   let res = '';
   if (v.phase === 'handover' && v.result) {
-    res = v.result.winners.map(w => `<div><b>${esc(w.name)}</b> ${fmt(w.amount)} kazandı${w.hand ? ` · ${esc(w.hand)}` : ''}</div>`).join('') + resultExtraHTML(v.result);
+    // Sadece pot kazancı; işletme geliri ayrı kartta (revealIncome)
+    res = `<div class="r-wins">${v.result.winners.map(w => {
+      const st = streak[w.name] || 0;
+      return `<div class="r-win"><span class="r-who"><b>${esc(w.name)}</b> potu aldı</span> <span class="r-amt">+${fmt(w.amount)}</span>${w.hand
+        ? ` <span class="hand-badge${BIG_HANDS.has(w.hand) ? ' big' : ''}" data-k="hb${H}-${w.seat}" data-anim="badgeIn" data-d="250" data-dur="650">${esc(w.hand)}</span>` : ''}${st >= 3
+        ? ` <span class="r-streak">🔥 ${st} el üst üste</span>` : ''}</div>`;
+    }).join('')}</div>` + resultExtraHTML(v.result);
   } else if (v.phase === 'waiting') {
     const seated = v.seats.filter(p => p && p.connected && !p.sitOut);
     const rd = seated.filter(p => p.ready).length;
@@ -426,7 +574,9 @@ function render() {
     const ph = isPhone() && phoneGeo ? phoneSpots(p.seat) : null;
     const at = (l, t, pl, pt) => ph ? `left:${pl}px;top:${pt}px` : `left:${l}%;top:${t}%`;
     const turn = v.toAct === p.seat && v.phase !== 'handover' && v.phase !== 'waiting';
-    const cls = ['seat', 'k' + p.seat, p.isMe && 'me', turn && 'turn', p.folded && 'folded', !p.connected && 'off', winnerSeats.has(p.seat) && 'winner', (!p.inHand && v.phase !== 'waiting') && 'out'].filter(Boolean).join(' ');
+    const bigWin = winnerSeats.has(p.seat) && ((wonBy.get(p.seat) || 0) >= BIG_POT || v.result.winners.some(w => w.seat === p.seat && BIG_HANDS.has(w.hand)));
+    const cls = ['seat', 'k' + p.seat, p.isMe && 'me', turn && 'turn', p.folded && 'folded', !p.connected && 'off', winnerSeats.has(p.seat) && 'winner', bigWin && 'bigwin', (!p.inHand && v.phase !== 'waiting') && 'out'].filter(Boolean).join(' ');
+    const st = streak[p.name] || 0;
     let cards = '';
     const di = dealt.indexOf(p);
     const dealAttr = r => `data-k="h${H}-${p.seat}-${r}" data-from="deck" data-d="${(r * dealt.length + di) * 120 + 80}"`;
@@ -447,8 +597,8 @@ function render() {
         <div class="plate">
           <div class="av" style="background:${avatarColor(p.name)}">${esc([...p.name][0].toUpperCase())}</div>
           <div class="info2">
-            <div class="nm">${esc(p.name)}</div>
-            <div class="ch">${fmt(p.chips)}</div>
+            <div class="nm">${esc(p.name)}${st >= 2 ? `<span class="streak" title="${st} el üst üste kazandı">🔥${st}</span>` : ''}</div>
+            <div class="ch">${fmt(p.chips - pendingIncome(v, p.seat))}</div>
             ${papersRowHTML(p.papers, p.sets)}
             ${p.debt ? `<div class="debt">Borç ${fmt(p.debt)}</div>` : ''}
           </div>
@@ -471,6 +621,7 @@ function render() {
   if (v.me) $('#sitBtn span').textContent = v.me.sitOut ? (isPhone() ? 'Dön' : 'Oyuna dön') : (isPhone() ? 'Mola' : 'Mola ver');
 
   renderActions();
+  funFx(v);
   renderChat();
   renderBank();
   renderMarket(v);
@@ -596,7 +747,8 @@ function renderActions() {
   const box = $('#actions');
   const me = v.me && v.seats[v.me.seat];
   const L = v.me && v.me.legal;
-  const key = JSON.stringify([v.seats.map(p => p && [p.ready, p.connected, p.sitOut]), v.me && v.me.seat, v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, me && me.bet, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length, me && me.papers]);
+  const shownChips = me ? me.chips - pendingIncome(v, me.seat) : 0;   // işletme geliri ayrı, birazdan eklenir
+  const key = JSON.stringify([v.seats.map(p => p && [p.ready, p.connected, p.sitOut]), v.me && v.me.seat, v.phase, v.handNo, v.toAct, v.currentBet, L, v.canStart, v.started, me && me.chips, shownChips, me && me.bet, me && me.inHand, me && me.folded, v.me && v.me.sitOut, v.board.length, v.seats.filter(Boolean).length, me && me.papers]);
   if (key === lastActionKey) return;
   lastActionKey = key;
   thrownSum = 0;
@@ -611,8 +763,8 @@ function renderActions() {
   const hint = hintHTML(v, me, L).html;
   const mine = `
     <div class="mystack">
-      <div class="bank"><small>Fişlerin</small><b>${fmt(me.chips)}</b>${me.bet > 0 ? `<em>Masada ${fmt(me.bet)}</em>` : ''}</div>
-      ${myChipsHTML(me.chips)}
+      <div class="bank"><small>Fişlerin</small><b>${fmt(shownChips)}</b>${me.bet > 0 ? `<em>Masada ${fmt(me.bet)}</em>` : ''}</div>
+      ${myChipsHTML(shownChips)}
     </div>`;
 
   if (L) {

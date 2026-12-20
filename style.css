@@ -936,3 +936,91 @@ dialog::backdrop { background: #0a0103b3; backdrop-filter: blur(3px); -webkit-ba
 }
 /* Orta genişlik (tablet yatay / küçük dizüstü): köşedeki Sohbet düğmesi ipucu kutusunu örtmesin */
 @media (min-width: 900px) and (max-width: 1279px) and (min-height: 521px) { #game { padding-bottom: calc(54px + env(safe-area-inset-bottom)); } }
+
+/* ---------- El sonucu: pot kazancı ve el adı rozeti ---------- */
+.r-wins { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.r-win { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px;
+  background: linear-gradient(180deg, #1c0307d9, #12020599); border: 1px solid #e2b84a55; border-radius: 999px; padding: 5px 14px;
+  box-shadow: 0 6px 18px #0009, inset 0 1px 0 #ffffff10; }
+.r-who { color: #f7e6d6; }
+.r-amt { font-family: var(--num); font-weight: 800; color: var(--gold-hi); font-size: 1.08em; letter-spacing: .3px; }
+.hand-badge { display: inline-block; padding: 2px 10px; border-radius: 8px; font-size: .82em; font-weight: 800; letter-spacing: .4px; text-transform: uppercase;
+  color: #3a0a10; background: linear-gradient(180deg, #f6e2a4, #d6a842); border: 1px solid #fff0c0; box-shadow: 0 2px 0 #8a6420, 0 4px 10px #0008; text-shadow: none; }
+.hand-badge.big { color: #fff6dc; background: linear-gradient(180deg, #b8323e, #7c1621); border-color: #f1d488; box-shadow: 0 0 0 2px #e2b84a55, 0 2px 0 #4a0c14, 0 6px 16px #000a; }
+.r-streak { font-size: .82em; font-weight: 700; color: #ffd08a; }
+@keyframes badgeIn { from { opacity: 0; transform: scale(.4) rotate(-8deg); } 60% { opacity: 1; transform: scale(1.18) rotate(2deg); } to { transform: none; } }
+
+/* Kazanma serisi */
+.streak { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 8px; font-size: 10px; font-weight: 800; line-height: 15px;
+  background: #3a0a10; color: #ffcf7a; border: 1px solid #e2b84a66; vertical-align: 1px; }
+.seat.winner .streak { background: #5a0a14; color: #ffe3a8; }
+
+/* Büyük kazanç: plakada yumuşak parıltı */
+.seat.bigwin .plate { animation: bigGlow 1.4s ease-in-out 2; }
+@keyframes bigGlow { 50% { box-shadow: inset 0 1px 0 #fff6d0aa, 0 0 0 4px #e2b84a66, 0 0 26px #f0c85aaa, 0 8px 18px #000b; } }
+
+/* ---------- İşletme geliri kartı (köşede, pot kazancından ayrı) ---------- */
+.income-fx { position: fixed; top: 62px; right: 14px; z-index: 35; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  max-width: min(320px, calc(100vw - 28px)); pointer-events: none; opacity: 0; transform: translateY(-6px); transition: opacity .35s, transform .35s; }
+.income-fx.show { opacity: 1; transform: none; }
+.income-fx:empty { display: none; }
+.ifx-card { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px; border-radius: 14px;
+  background: linear-gradient(180deg, #2c070df0, #170306f0); border: 1px solid #e2b84a66; box-shadow: 0 10px 26px #000a, inset 0 1px 0 #ffffff12; }
+.ifx-card.me { border-color: #8fd8a499; }
+.ifx-ic { font-size: 22px; line-height: 1; }
+.ifx-tx { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.ifx-tx small { font-size: 10.5px; letter-spacing: 1px; text-transform: uppercase; color: #f0c8b8bb; font-weight: 700; }
+.ifx-card.me b { font-family: var(--num); font-size: 22px; font-weight: 800; color: #8fe0a8; letter-spacing: .3px; }
+.ifx-tx em { font-style: normal; font-size: 11.5px; color: #f0d9a8cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ifx-card.miss { border-color: #ff8a6b88; max-width: 300px; }
+.ifx-card.miss span:not(.ifx-ic) { font-size: 12.5px; color: #ffd2c4; }
+.ifx-card.miss small { color: #ff9a80; }
+.ifx-list { display: flex; flex-direction: column; gap: 3px; padding: 5px 10px; border-radius: 10px; background: #12020599; border: 1px solid #ffffff14; font-size: 12px; color: #f3d3c6; }
+.ifx-list div { display: flex; justify-content: space-between; gap: 12px; }
+.ifx-list b { color: #8fd8a4; font-family: var(--num); }
+.income-fx.show .ifx-card.me { animation: ifxPop .5s cubic-bezier(.2,.8,.3,1.2) both; }
+@keyframes ifxPop { from { transform: translateX(30px) scale(.9); opacity: 0; } }
+
+/* Kendi fiş sayacında ayrı "+X işletme" artışı */
+.bank { position: relative; }
+.bank.inc-glow { box-shadow: 0 0 0 2px #8fd8a466, 0 0 18px #8fd8a444; transition: box-shadow .3s; }
+.inc-up { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  font-style: normal; font-weight: 800; font-size: 13px; color: #8fe0a8; text-shadow: 0 1px 3px #000, 0 0 8px #000a;
+  background: #12020599; border: 1px solid #8fd8a466; border-radius: 999px; padding: 1px 8px; animation: incUp 1.8s ease-out both; }
+@keyframes incUp { 0% { opacity: 0; transform: translate(-50%, 8px); } 15% { opacity: 1; transform: translate(-50%, -6px); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -22px); } }
+
+/* ---------- Kutlama: çip yağmuru ---------- */
+.chip-rain { position: fixed; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }
+.chip-rain i { position: absolute; top: -40px; width: calc(26px * var(--s)); height: calc(26px * var(--s)); border-radius: 50%;
+  background: radial-gradient(circle, var(--c) 0 34%, #ffffffd0 35% 41%, var(--c) 42% 100%);
+  border: 2px dashed #ffffffb0; box-shadow: 0 3px 6px #0008;
+  animation: chipFall var(--t) cubic-bezier(.3,.1,.7,1) var(--d) both; }
+@keyframes chipFall { from { transform: translateY(0) rotate(0); opacity: 1; } 85% { opacity: 1; } to { transform: translateY(110vh) rotate(var(--r)); opacity: 0; } }
+
+/* ---------- Sıra sende: hamle alanında nazik parıltı ---------- */
+.actions.my-turn-ping { animation: turnPing 1.2s ease-out 1; }
+@keyframes turnPing { 0% { box-shadow: 0 0 0 0 #e2b84a00; } 30% { box-shadow: 0 0 0 3px #e2b84a88, 0 0 24px #e2b84a55; } 100% { box-shadow: 0 0 0 0 #e2b84a00; } }
+
+/* ---------- All-in damgası ---------- */
+.allin-stamp { position: absolute; left: 50%; top: 42%; z-index: 20; transform: translate(-50%, -50%) rotate(-8deg); pointer-events: none;
+  font-family: var(--serif); font-weight: 900; font-size: clamp(26px, 7cqw, 54px); letter-spacing: 3px; color: #ffe7a0;
+  padding: 2px 18px 4px; border: 3px solid #e2b84a; border-radius: 10px; background: #5a0a14d9; text-align: center; line-height: 1.05;
+  text-shadow: 0 2px 0 #3a0a10; box-shadow: 0 10px 30px #000b; animation: stamp 1.7s cubic-bezier(.2,.9,.3,1.2) both; }
+.allin-stamp small { display: block; font-family: inherit; font-size: .36em; letter-spacing: 1px; color: #f6e2a4; font-weight: 700; }
+@keyframes stamp { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(-8deg) scale(2.2); } 18% { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg) scale(.95); }
+  26% { transform: translate(-50%, -50%) rotate(-8deg) scale(1.04); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) rotate(-8deg) scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .chip-rain, .allin-stamp { display: none; }
+  .seat.bigwin .plate, .actions.my-turn-ping { animation: none !important; }
+}
+/* Masaüstü/yatay: sonuç satırları kazanan çiplerini örtmesin */
+@media (min-width: 641px) {
+  .r-wins { gap: 3px; }
+  .r-win { font-size: 13.5px; padding: 3px 12px; gap: 3px 6px; }
+  .hand-badge { font-size: 11px; padding: 1px 8px; }
+}
+@media (min-width: 641px) and (max-height: 520px) {
+  .r-win { font-size: 12px; padding: 2px 10px; }
+  .hand-badge { font-size: 10px; }
+}
