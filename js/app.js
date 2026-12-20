@@ -1,5 +1,5 @@
-import { bestHand, equity, RANKS, MAX_SEATS, PROP } from './engine.js?v=35';
-import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake } from './market.js?v=35';
+import { bestHand, equity, RANKS, MAX_SEATS, PROP } from './engine.js?v=36';
+import { initMarket, renderMarket, papersRowHTML, resultExtraHTML, stakeButtonHTML, openStake } from './market.js?v=36';
 
 const $ = s => document.querySelector(s);
 // Oyun sunucusu (Cloudflare Worker). Yerelde test için localhost:8080.
@@ -7,7 +7,7 @@ const SERVER = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
   ? 'ws://localhost:8787'
   : 'wss://poker-masasi.durmusesad568.workers.dev';
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' };
-const VER = 35;   // sunucudaki VERSION ile aynı olmalı
+const VER = 36;   // sunucudaki VERSION ile aynı olmalı
 
 // Tarayıcı başına kimlik: sayfayı kapatıp açan aynı oyuncu olarak döner.
 // Aynı tarayıcıda başka sekme bu kimlikle zaten oynuyorsa bu sekme kendine yeni kimlik alır.

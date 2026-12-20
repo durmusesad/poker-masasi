@@ -28,6 +28,8 @@ export const COLORS = [
   { c: 'luks', name: 'Lüks araç', hex: '#e08a2c' },
   { c: 'hava', name: 'Hava', hex: '#d13f3f' },
   { c: 'arazi', name: 'Arazi', hex: '#d9b53a' },
+  { c: 'organ', name: 'Organ', hex: '#8a4bc4' },
+  { c: 'aile', name: 'Aile', hex: '#3f9a6b' },
 ];
 export const PROPS = [
   ['bisiklet', '🚲', 'Bisiklet', 'kara', 3000], ['motor', '🏍️', 'Motor', 'kara', 6000], ['araba', '🚗', 'Araba', 'kara', 10000],
@@ -36,6 +38,9 @@ export const PROPS = [
   ['klasik', '🚙', 'Klasik araba', 'luks', 10000], ['spor', '🏎️', 'Spor araba', 'luks', 20000], ['super', '🚀', 'Süper araba', 'luks', 32000],
   ['balon', '🎈', 'Balon', 'hava', 14000], ['heli', '🚁', 'Helikopter', 'hava', 28000], ['ucak', '✈️', 'Özel uçak', 'hava', 45000],
   ['bag', '🍇', 'Bağ evi', 'arazi', 18000], ['ciftlik', '🌾', 'Çiftlik', 'arazi', 35000], ['ada', '🏝️', 'Özel ada', 'arazi', 60000],
+  // Kara mizah (arkadaş masası): organlar ve aile
+  ['dalak', '🫘', 'Dalak', 'organ', 22000], ['kalp', '🫀', 'Kalp', 'organ', 42000], ['akciger', '🫁', 'Akciğer', 'organ', 70000],
+  ['cocuk', '👶', 'Çocuğun', 'aile', 28000], ['kari', '💍', 'Karın', 'aile', 52000], ['kaynana', '👵', 'Kaynanan', 'aile', 90000],
 ].map(([key, icon, name, color, price]) => ({ key, icon, name, color, price, kind: 'tapu' })).concat([
   ['bufe', '🥪', 'Büfe', 21000, 1500], ['berber', '💈', 'Berber', 30000, 2100], ['kafe', '☕', 'Kafe', 45000, 3200],
   ['restoran', '🍽️', 'Restoran', 75000, 5400], ['kulup', '🪩', 'Gece kulübü', 120000, 8800], ['otel', '🏨', 'Otel', 180000, 13500],

@@ -86,7 +86,7 @@ dialog.mkt > .mkt-tabs { position: relative; z-index: 1; }
 .goal-t b { font: 800 26px/1.05 var(--num); color: var(--gold-hi); }
 .goal-t b em, .hero-stats b em { font-style: normal; font-size: .58em; color: #f0c8b899; font-weight: 700; }
 .goal-t span { font-size: 13px; color: #f3d3c6; overflow: hidden; text-overflow: ellipsis; }
-.cms { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.cms { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
 .cm {
   appearance: none; font: inherit; cursor: pointer; min-width: 0; display: grid; justify-items: center; gap: 4px; padding: 7px 2px 5px;
   border-radius: 10px; background: #00000038; border: 1px solid #ffffff0f; box-shadow: inset 0 3px 0 var(--g); color: #f0c8b8;
@@ -125,7 +125,7 @@ dialog.mkt > .mkt-tabs { position: relative; z-index: 1; }
 .btn.sure { background: linear-gradient(180deg, #e0392f, #a81c16); border-color: #ff9a8f; color: #fff; }
 
 /* ---------- Tahta: renk grupları ---------- */
-.mkt-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.mkt-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .grp {
   position: relative; min-width: 0; padding: 9px 9px 10px; border-radius: 14px; display: flex; flex-direction: column; gap: 8px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--g), transparent 86%), #12020580 55%); border: 1px solid #4a121b;
@@ -668,3 +668,6 @@ b.owe, dd.owe { color: #ffb37a !important; } b.late, dd.late { color: #ff6b5b !i
 #bankDlg .pap .none { white-space: nowrap; flex: none; }
 #bankDlg .bk-row .pap { flex-wrap: wrap; row-gap: 3px; overflow: visible; }
 #bankDlg .bk-row .pap > :not(.pp) { white-space: nowrap; }
+
+/* 8 renk: telefonda/dar ekranda renk göstergesi 4+4 */
+@media (max-width: 900px) { .cms { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

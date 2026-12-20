@@ -1,5 +1,5 @@
 // Mal varlığı: tapular (renk setleri) ve işletme lisansları. Pencereler, plaka rozetleri, kağıt koyma, sezon duyurusu.
-import { COLORS, PROPS, PROP, sellValue, stakeValue } from './engine.js?v=35';
+import { COLORS, PROPS, PROP, sellValue, stakeValue } from './engine.js?v=36';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -187,7 +187,7 @@ function draw(force = false) {
   $('#tabBizN').textContent = `${LICS.filter(x => mine.has(x.key)).length}/${LICS.length}`;
   $('#mktLogo').innerHTML = (mode === 'tapu' ? ICON_DEED : ICON_BIZ).replace('class="ic"', 'class="mk-ic"');
   $('#mktTitle').textContent = mode === 'tapu' ? 'Tapular' : 'İşletmeler';
-  $('#mktSub').textContent = mode === 'tapu' ? `6 renk · 18 tapu · ${SETS_TO_WIN} set = şampiyonluk` : `${PROPS.filter(x => x.kind === 'lisans').length} lisans · oyuna girdiğin her el gelir`;
+  $('#mktSub').textContent = mode === 'tapu' ? `${COLORS.length} renk · ${PROPS.filter(x => x.kind === 'tapu').length} tapu · ${SETS_TO_WIN} set = şampiyonluk` : `${PROPS.filter(x => x.kind === 'lisans').length} lisans · oyuna girdiğin her el gelir`;
   const body = $('#mktBody'), st = body.scrollTop;
   body.innerHTML = (mode === 'tapu' ? deedsHTML(v) : licsHTML(v));
   body.scrollTop = st;
