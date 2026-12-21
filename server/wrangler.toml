@@ -14,7 +14,7 @@ new_sqlite_classes = ["PokerTable"]
 
 # Herkesi sıfırlamak (fişler 20.500, borçlar 0): RESET sayısını artır, deploy et
 [vars]
-RESET = "3"
+RESET = "4"
 
 # İstemci hata bildirimleri panelde saklansın (Workers Logs)
 [observability]
