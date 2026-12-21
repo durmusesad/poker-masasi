@@ -17,7 +17,7 @@ export default {
   },
 };
 
-export class PokerTable {
+export class PokerTable2 {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.conns = new Map();         // ws -> oyuncu id (oturmamış izleyiciler de)

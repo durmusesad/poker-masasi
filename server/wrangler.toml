@@ -6,11 +6,16 @@ workers_dev = true
 
 [[durable_objects.bindings]]
 name = "TABLE"
-class_name = "PokerTable"
+class_name = "PokerTable2"
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PokerTable"]
+
+# 2026-12-21: RESET deploy'u canlı nesneyi yeniden başlatmadı → eski masa sınıfı verisiyle silindi, yerine boş masa
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PokerTable2"]
 
 # Herkesi sıfırlamak (fişler 20.500, borçlar 0): RESET sayısını artır, deploy et
 [vars]
@@ -19,3 +24,7 @@ RESET = "4"
 # İstemci hata bildirimleri panelde saklansın (Workers Logs)
 [observability]
 enabled = true
+
+[[migrations]]
+tag = "v3"
+deleted_classes = ["PokerTable"]
